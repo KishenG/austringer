@@ -9,6 +9,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 - README: use-case section and two diagrams (architecture, a typical run). The README no longer says four agents run at once; the default cap is 3 sessions in total and 2 per agent.
 - Documentation: `docs/configuration.md`, `docs/sites.md`, `SECURITY.md`, `CONTRIBUTING.md`, `AGENTS.md`, example grant and `agents.yaml` under `examples/`.
 - Issue and pull request templates, Dependabot for GitHub Actions, secret-scan allowlist for test fixtures.
+- Weekly digest workflow (`.github/workflows/digest.yml`, `scripts/weekly_digest.py`): one issue for the owner when someone else was active that week, nothing on a quiet week (`tests/test_weekly_digest.py`).
 
 ## [0.1.0] - not yet released
 
