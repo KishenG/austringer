@@ -9,7 +9,7 @@ description = "Drive a logged-in browser and read the page as markdown, in one s
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
-authors = [{ name = "Kishen Gajjar" }]
+authors = [{ name = "KishenG" }]
 keywords = ["mcp", "browser", "playwright", "crawl4ai", "agents", "markdown"]
 classifiers = [
   "Development Status :: 3 - Alpha",
