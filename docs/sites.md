@@ -18,6 +18,7 @@ The file must be a mapping. Unknown keys are ignored by `parse_grant`. The folde
 | `logged_in` | mapping | none | Marker that shows the session is signed in: `text` (page text present) or `url_contains` (substring of the page URL); `text` is tried first. Optional `wait_s`, seconds to wait for the marker after submit: a number above 0, else `logged_in.wait_s is a number of seconds above 0`. The wait is 10 s when absent and capped at 120 s. A session that closes with the marker present saves its state. |
 | `code_from` | mapping | none | One-time code from mail: `mail_sender` (required for use), `within_seconds` (default 300), `pattern` (regex, default `\b(\d{6})\b`). Needs `AUSTRINGER_MAIL_COMMAND`. Not validated at parse time. |
 | `identity` | string | `default` | Names the stored login: state lives at `<profiles>/<site>/<identity>/state.json`, and one session may hold a (site, identity) at a time. Letters, digits, `.`, `-`, `_` only (checked when state is read or written). |
+| `open_web` | `true` or absent | absent | Reads any public address with no `origins` list, read only (GET, HEAD, OPTIONS), with no login, no stored profile and no cookie paste. The address denylist applies as for any grant. It may not carry `origins`, `subresource_origins`, `allow_post`, `credential`, `login`, `code_from`, `session_cookies`, `logged_in` or `browser`: `an open_web grant may not carry ...`. Any other value: `open_web is true or absent`. See [Reading the open web](#reading-the-open-web). |
 | `min_interval_seconds` | number | `0` | Minimum seconds between navigations in a session; the driver sleeps for the rest. Converted with `float()`; a non-number raises a plain `ValueError`. Negative values are not rejected and act as no delay. |
 | `browser` | string | `headless` | `headless` or `headful`, else `browser is headless or headful`. `headful` asks a pool for a visible browser (see configuration.md). |
 | `session_cookies` | list of `{name, domain}` | `[]` | Cookies a human may paste with `browser_request_session`. Not a list: `session_cookies is a list of {name, domain}`. Each needs `name` and `domain`: `each session cookie needs a name and a domain`. The domain (leading dot ignored) must equal, or be a parent of, the host of at least one entry in `origins`, else `session cookie 'x': domain 'd' covers none of the grant's origins`. |
@@ -44,6 +45,18 @@ A line may start with `-` or `*` and the field name may be wrapped in `**bold**`
 The gate checks that a record exists. It does not check that the terms were read or that the URL is real; that is the owner's responsibility.
 
 Sources: `austringer/sites.py` (`require_terms`), `tests/test_sites_gate.py`, `austringer/server.py`.
+
+## Reading the open web
+
+A grant with `open_web: true` lets an agent read public pages that no other grant lists, with the same tools as any site:
+
+```yaml
+site: web
+open_web: true
+min_interval_seconds: 2
+```
+
+It still needs a `TERMS.md` with your decision, but that decision covers the mode, not any one site's terms. Every session starts with a fresh browser context: nothing is loaded from or saved to a profile, so several agents can read the open web at once within the session caps. `browser_login`, `browser_request_human` and `browser_request_session` refuse on it. Only GET, HEAD and OPTIONS pass, so forms that post do not submit. Loopback, private, link-local and tailnet addresses stay refused on every request and redirect hop, so it cannot reach your own network's pages.
 
 ## Address denylist and redirects
 

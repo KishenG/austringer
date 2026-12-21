@@ -28,15 +28,30 @@ class SiteGrant:
     min_interval_seconds: float = 0.0
     browser: str = "headless"
     session_cookies: list = field(default_factory=list)
+    open_web: bool = False
     raw: dict = field(default_factory=dict)
 
     def policy(self, **kw) -> Policy:
-        return Policy(self.origins, self.subresource_origins, self.mode, self.allow_post, **kw)
+        return Policy(self.origins, self.subresource_origins, self.mode, self.allow_post,
+                      any_public=self.open_web, **kw)
+
+
+# An open_web grant reads any public address, so nothing that logs in, posts, stores or widens it may sit beside it.
+OPEN_WEB_FORBIDDEN = ("origins", "subresource_origins", "allow_post", "credential", "login", "code_from",
+                      "session_cookies", "logged_in", "browser")
 
 
 def parse_grant(data: dict, expect_site: Optional[str] = None) -> SiteGrant:
     if not isinstance(data, dict):
         raise GrantError("a site grant is a mapping")
+    open_web = data.get("open_web", False)
+    if open_web not in (True, False):
+        raise GrantError("open_web is true or absent")
+    if open_web:
+        bad = [k for k in OPEN_WEB_FORBIDDEN if k in data]
+        if bad:
+            raise GrantError(f"an open_web grant may not carry {', '.join(bad)}")
+        data = dict(data, origins=[])
     for key in ("site", "origins"):
         if key not in data:
             raise GrantError(f"site grant is missing {key!r}")
@@ -76,7 +91,8 @@ def parse_grant(data: dict, expect_site: Optional[str] = None) -> SiteGrant:
         allow_post=list(data.get("allow_post", [])), credential=cred, login=data.get("login"),
         logged_in=data.get("logged_in"), code_from=data.get("code_from"),
         identity=data.get("identity", "default"),
-        min_interval_seconds=float(data.get("min_interval_seconds", 0)), browser=browser, session_cookies=cookies, raw=data)
+        min_interval_seconds=float(data.get("min_interval_seconds", 0)), browser=browser, session_cookies=cookies,
+        open_web=bool(open_web), raw=data)
 
 
 def load_grant(sites_dir: str, site: str) -> SiteGrant:
