@@ -172,7 +172,7 @@ The approval page, the live view and the cookie-paste page answer only to the pe
 
 ## How it was built
 
-The concept and the high-level design are the maintainer's, Kishen Gajjar's. Claude (Anthropic), working in Claude Code sessions, did the detailed design and the execution from his written specification and decisions. Most of the code is Claude's. The maintainer sets the requirements, decides which sites it may open and what the credential rules are, and runs it against real sites; the nightly canary, the tool-parity check against Playwright MCP and the plain-script test suite are the safety net, not a promise that every line has had a human read. Read the code before you trust it with a credential, and see [SECURITY.md](SECURITY.md).
+The concept and the high-level design are the maintainer's. Claude (Anthropic), working in Claude Code sessions, did the detailed design and the execution from the maintainer's written specification and decisions. Most of the code is Claude's. The maintainer sets the requirements, decides which sites it may open and what the credential rules are, and runs it against real sites; the nightly canary, the tool-parity check against Playwright MCP and the plain-script test suite are the safety net, not a promise that every line has had a human read. Read the code before you trust it with a credential, and see [SECURITY.md](SECURITY.md).
 
 ## Attribution
 
