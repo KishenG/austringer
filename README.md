@@ -80,7 +80,7 @@ Everything in the figures is an Austringer feature; none of it needs a particula
 
 - Solve captchas or get past a bot check. It hands the page to a person instead.
 - Disguise its browser: no stealth plugins, user-agent or fingerprint changes. A grant may ask for a visible browser (`browser: headful`), which the shared pool runs unmodified on a virtual screen.
-- Open any site that has no grant. The shipped `sites/` directory is empty, and a site is enabled only by a `site.yaml` and a `TERMS.md` that records the portal's terms and the owner's decision.
+- Open any site that has no grant. The shipped `sites/` directory is empty, and a site is enabled only by a `site.yaml` and a `TERMS.md` that records the portal's terms and the owner's decision. An owner who wants agents to read public pages in general adds one `open_web: true` grant: read only, no login, nothing stored, and still never an internal address ([docs/sites.md](docs/sites.md#reading-the-open-web)).
 - Write to a site in read mode: only GET requests pass, plus the search endpoints a grant names.
 - Run arbitrary JavaScript or return a credential in any output.
 

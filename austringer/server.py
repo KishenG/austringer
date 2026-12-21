@@ -145,6 +145,10 @@ def build_server(rt: Runtime, name: str = "austringer") -> MCPServer:
     def _sess(ns, session):
         return rt.registry.get(ns, session or "main")
 
+    def _no_open_web(s):
+        if isinstance(s.grant, dict) and s.grant.get("open_web"):
+            raise ToolFailure(f"{s.site} is an open-web session: it never signs in")
+
     # -- session -----------------------------------------------------------------------------
     @tool("browser_session_open", "interact")
     async def browser_session_open(ns, site: str, session: str = "main"):
@@ -154,9 +158,15 @@ def build_server(rt: Runtime, name: str = "austringer") -> MCPServer:
         grant = load_grant(rt.sites_dir, site)
         if rt.require_terms:
             require_terms(rt.sites_dir, site)
-        s = await rt.registry.open(ns, session, site=site, identity=grant.identity, grant=grant.raw)
+        if grant.open_web:
+            # no identity: no profile lock, nothing loaded and nothing stored on close
+            s = await rt.registry.open(ns, session, site=site, identity=None, grant=grant.raw)
+        else:
+            s = await rt.registry.open(ns, session, site=site, identity=grant.identity, grant=grant.raw)
         await policy.install(s, grant.policy(**rt.policy_kwargs))
         s.min_interval = grant.min_interval_seconds
+        if grant.open_web:
+            return {"session": session, "site": site, "open_web": True, "mode": "read"}
         return {"session": session, "site": site, "origins": grant.origins, "identity": grant.identity,
                 "logged_in_marker": grant.logged_in}
 
@@ -293,6 +303,7 @@ def build_server(rt: Runtime, name: str = "austringer") -> MCPServer:
         """Log in with the site's credential. The password is never seen by you. May return needs_approval
         (give the approve link to the human) or needs_human."""
         s = _sess(ns, session)
+        _no_open_web(s)
         if rt.broker is None or not s.grant:
             raise ToolFailure("this session has no credential configured")
         res = await rt.broker.login(s, s.grant)
@@ -319,9 +330,11 @@ def build_server(rt: Runtime, name: str = "austringer") -> MCPServer:
     async def browser_request_human(ns, reason: str = "login", session: str = "main"):
         """Ask a human to take over the page (two-factor code, captcha). Returns a one-time live-view link;
         pass it to the human. Driving pauses until they press Done."""
+        s = _sess(ns, session)
+        _no_open_web(s)
         if rt.handoff is None:
             raise ToolFailure("hand login is not configured")
-        return await rt.handoff.request(_sess(ns, session), reason=reason)
+        return await rt.handoff.request(s, reason=reason)
 
     @tool("browser_request_session", "auth")
     async def browser_request_session(ns, site: str):
@@ -329,10 +342,12 @@ def build_server(rt: Runtime, name: str = "austringer") -> MCPServer:
         site's session cookie from their own signed-in browser. Pass the link to the owner; the site's next session
         starts signed in. The value never reaches you. The site grant must name its session_cookies."""
         from austringer.cookies import CookieError
-        if rt.cookies is None:
-            raise ToolFailure("session paste is not configured")
         try:
             grant = load_grant(rt.sites_dir, site)
+            if grant.open_web:
+                raise ToolFailure(f"{site} is an open-web grant: it never signs in")
+            if rt.cookies is None:
+                raise ToolFailure("session paste is not configured")
             if rt.require_terms:
                 require_terms(rt.sites_dir, site)
             return rt.cookies.request(grant)

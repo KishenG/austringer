@@ -5,6 +5,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 ## [Unreleased]
 
 ### Added
+- `open_web: true` site grants: read any public page with the existing tools, read only, no login and nothing stored; the address denylist and redirect checks are unchanged (`tests/test_open_web.py`).
 - README: use-case section and two diagrams (architecture, a typical run). The README no longer says four agents run at once; the default cap is 3 sessions in total and 2 per agent.
 - Documentation: `docs/configuration.md`, `docs/sites.md`, `SECURITY.md`, `CONTRIBUTING.md`, `AGENTS.md`, example grant and `agents.yaml` under `examples/`.
 - Issue and pull request templates, Dependabot for GitHub Actions, secret-scan allowlist for test fixtures.

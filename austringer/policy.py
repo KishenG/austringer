@@ -66,7 +66,7 @@ def _norm_origin(o: str):
 
 class Policy:
     def __init__(self, origins: Iterable[str], subresource_origins: Iterable[str] = (), mode: str = "read",
-                 allow_post: Iterable[str] = (), allow_loopback_for_tests: bool = False):
+                 allow_post: Iterable[str] = (), allow_loopback_for_tests: bool = False, any_public: bool = False):
         if mode != "read":
             raise ValueError("only read mode exists in version 0.1")
         if allow_loopback_for_tests and os.environ.get("AUSTRINGER_TEST") != "1":
@@ -76,6 +76,8 @@ class Policy:
         self.mode = mode
         self.allow_post = [re.compile(p) for p in allow_post]
         self.allow_loopback = allow_loopback_for_tests
+        # open_web: every public origin is listed; the address rules and the method rule still apply in full
+        self.any_public = bool(any_public)
         self._login_open = 0
         self._dns = {}
 
@@ -115,9 +117,9 @@ class Policy:
         except ValueError:
             ip = None
         o = _origin(parts)
-        listed = o in self.origins or (not navigation and o in self.subresource_origins)
+        listed = self.any_public or o in self.origins or (not navigation and o in self.subresource_origins)
         if ip is not None:
-            why = blocked_address(ip, self.allow_loopback and o in self.origins)
+            why = blocked_address(ip, self._loopback_ok(o))
             if why:
                 return Decision(False, why)
         if not listed:
@@ -125,6 +127,8 @@ class Policy:
         m = method.upper()
         if m in SAFE_METHODS:
             return Decision(True)
+        if self.any_public:
+            return Decision(False, f"{m} is refused on the open web")
         if o not in self.origins:
             return Decision(False, f"{m} to a sub-resource origin")
         if m == "POST" and self._login_open:
@@ -132,6 +136,9 @@ class Policy:
         if m == "POST" and any(p.search(url) for p in self.allow_post):
             return Decision(True, "allow_post")
         return Decision(False, f"{m} is refused in read mode")
+
+    def _loopback_ok(self, o) -> bool:
+        return self.allow_loopback and (self.any_public or o in self.origins)
 
     async def decide_resolving(self, method, url, navigation=False) -> Decision:
         """decide(), then resolve a host name and refuse if any address it answers is internal."""
@@ -154,7 +161,7 @@ class Policy:
             self._dns[host] = addrs
         o = _origin(urlsplit(url))
         for a in addrs:
-            why = blocked_address(a, self.allow_loopback and o in self.origins)
+            why = blocked_address(a, self._loopback_ok(o))
             if why:
                 return Decision(False, f"{host} resolves to a {why}")
         return d
