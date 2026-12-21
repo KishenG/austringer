@@ -1,0 +1,16 @@
+name: Feature request
+description: Suggest a change
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem you are trying to solve
+    validations: {required: true}
+  - type: textarea
+    id: idea
+    attributes:
+      label: What you would like instead
+  - type: markdown
+    attributes:
+      value: Captcha solving, stealth and fingerprint changes are out of scope.

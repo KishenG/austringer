@@ -1,0 +1,13 @@
+# Shape of the file given to `austringer --http HOST:PORT --agents agents.yaml`.
+# Only hashes are stored. Make one without printing the token:
+#   printf '%s' "$TOKEN" | sha256sum | cut -d' ' -f1
+agents:
+  - token_sha256: "<64 hex characters>"
+    namespace: reader
+    tools:   # optional: the server refuses any other tool for this agent
+      - browser_session_open
+      - browser_navigate
+      - browser_snapshot
+      - browser_find
+      - browser_read
+      - browser_session_close

@@ -1,0 +1,76 @@
+import asyncio
+import sys
+
+from chrome import start_chrome
+from fixture_site import serve, USER, PASSWORD
+from tharness import check, done
+from austringer.registry import Registry, PoolSource, CapExceeded, ProfileBusy
+
+URL = "http://127.0.0.1:9401"
+
+
+async def main():
+    srv, base = serve()
+    chrome = start_chrome(9401)
+    reg = Registry(source=PoolSource(URL), max_total=3, max_per_agent=2)
+    a = await reg.open("agent-a", "main")
+    b = await reg.open("agent-b", "main")
+    await a.page.goto(base + "/login")
+    await a.page.locator("input[name=u]").fill(USER)
+    await a.page.locator("input[name=p]").fill(PASSWORD)
+    await a.page.get_by_role("button", name="Sign in").click()
+    await a.page.wait_for_url("**/portal")
+    await b.page.goto(base + "/portal")
+    check("I1 agent B is not logged in by agent A", b.page.url.endswith("/login"), b.page.url)
+    check("I2 sessions have separate contexts", a.context is not b.context)
+    await reg.open("agent-a", "second")
+    try:
+        await reg.open("agent-a", "third")
+        capped = False
+    except CapExceeded:
+        capped = True
+    check("I3 per-agent cap of 2 holds", capped)
+    await reg.close("agent-a", "second")
+    await reg.open("agent-c", "main")
+    try:
+        await reg.open("agent-d", "main")
+        total = False
+    except CapExceeded:
+        total = True
+    check("I4 total cap of 3 holds", total)
+    await reg.close("agent-c", "main")
+    await reg.open("agent-d", "main")
+    check("I5 closing frees a slot", len(reg.list()) == 3)
+    await reg.close_all()
+    reg2 = Registry(source=PoolSource(URL), max_total=3, max_per_agent=2)
+    await reg2.open("agent-a", "main", site="portal-a", identity="user-a")
+    try:
+        await reg2.open("agent-b", "main", site="portal-a", identity="user-a")
+        busy = False
+    except ProfileBusy:
+        busy = True
+    check("I6 one session per site and identity", busy)
+    await reg2.close("agent-a", "main")
+    await reg2.open("agent-b", "main", site="portal-a", identity="user-a")
+    check("I7 closing releases the profile", True)
+    await reg2.close_all()
+    # expiry: a session older than the hard limit, or idle past the idle limit, is closed
+    reg3 = Registry(source=PoolSource(URL), idle_seconds=1.0, hard_seconds=30.0, reap_interval=0.5)
+    await reg3.open("agent-a", "main")
+    await asyncio.sleep(3.0)
+    check("I8 an idle session expires", reg3.list() == [], reg3.list())
+    await reg3.close_all()
+    # memory guard: refuse a new session when container memory is above the limit
+    reg4 = Registry(source=PoolSource(URL), memory_fraction=lambda: 0.95)
+    try:
+        await reg4.open("agent-a", "main")
+        refused = False
+    except CapExceeded:
+        refused = True
+    check("I9 memory guard refuses a session above 80 percent", refused)
+    chrome.terminate()
+    srv.shutdown()
+    done()
+
+
+asyncio.run(main())

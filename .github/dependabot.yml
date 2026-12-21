@@ -1,0 +1,8 @@
+# Python and npm pins are exact and watched by .github/workflows/watch.yml, which opens an issue with a canary
+# result for each newer release. Dependabot covers only the GitHub Actions used by the workflows.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

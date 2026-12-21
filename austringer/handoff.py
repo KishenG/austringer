@@ -1,0 +1,108 @@
+"""Hand login: when a login needs a human (a code the broker cannot fill, a captcha), the agent's
+control pauses, a one-time live-view link is returned, and control resumes when the human is done.
+
+The tool does not solve captchas and does not try to (non-goal). While a human holds the page the
+driver raises HumanInControl; the viewer relays the human's keystrokes and never logs them.
+"""
+import asyncio
+import secrets
+import time
+from typing import Optional
+
+from austringer import profiles
+
+
+class HandoffError(Exception):
+    pass
+
+
+class Handoff:
+    def __init__(self, base_url: str, ttl_seconds: float = 600.0, audit=None, clock=time.monotonic,
+                 profiles_base: Optional[str] = None):
+        self.base_url = base_url.rstrip("/")
+        self.ttl = ttl_seconds
+        self.audit = audit
+        self.clock = clock
+        self.profiles_base = profiles_base
+        self._tickets = {}      # token -> {"session", "site", "expires"}
+        self._ended = {}        # token -> asyncio.Event, set when the link dies, so an open view hears at once
+
+    def _record(self, **fields):
+        if self.audit is not None:
+            self.audit.record(**fields)
+
+    async def request(self, s, site: Optional[str] = None, reason: str = "login") -> dict:
+        """Pause the agent's control of this session and return the live-view link."""
+        token = secrets.token_urlsafe(24)
+        expires = self.clock() + self.ttl
+        self._tickets[token] = {"session": s, "site": site or s.site, "expires": expires}
+        s.human_in_control = True
+        s.human_until = time.monotonic() + self.ttl
+        pol = getattr(s, "policy", None)
+        if pol is not None:
+            pol.open_login_window()     # the human's own form submits (the login) are allowed
+        self._record(event="handoff_requested", session=s.name, namespace=s.namespace, site=site or s.site,
+                     reason=reason, outcome="needs_human")
+        return {"status": "needs_human", "reason": reason, "view": f"{self.base_url}/v/{token}",
+                "token": token, "expires_in_s": int(self.ttl)}
+
+    def valid(self, token) -> bool:
+        t = self._tickets.get(token)
+        if t is None:
+            return False
+        if t["expires"] < self.clock():
+            self._release(token)
+            return False
+        return True
+
+    def session_for(self, token):
+        return self._tickets[token]["session"] if self.valid(token) else None
+
+    def ended(self, token) -> asyncio.Event:
+        if token not in self._tickets:
+            ev = asyncio.Event()
+            ev.set()
+            return ev
+        return self._ended.setdefault(token, asyncio.Event())
+
+    def _release(self, token):
+        ev = self._ended.pop(token, None)
+        if ev is not None:
+            ev.set()
+        t = self._tickets.pop(token, None)
+        if t is not None:
+            sess = t["session"]
+            sess.human_in_control = False
+            sess.human_until = None
+            pol = getattr(sess, "policy", None)
+            if pol is not None:
+                pol.close_login_window()
+        return t
+
+    def drop_session(self, s):
+        """A session is closing: its live-view links die with it (registry on_close hook)."""
+        for token in [k for k, t in self._tickets.items() if t["session"] is s]:
+            self._release(token)
+            self._record(event="handoff_dropped", session=s.name, namespace=s.namespace, site=s.site,
+                         outcome="session_closed")
+
+    def view_closed(self, s, counts: dict, reason: str):
+        """One row per live view: how many taps, scrolls and keys reached the page, never what they were."""
+        self._record(event="handoff_view_closed", session=s.name, namespace=s.namespace, site=s.site,
+                     reason=reason, **counts)
+
+    async def complete(self, token) -> dict:
+        """The human is done: check the marker, store the state, give control back."""
+        if not self.valid(token):
+            raise HandoffError("this link is unknown, used or expired")
+        s = self._tickets[token]["session"]
+        marker = None
+        if s.grant:
+            marker = s.grant.get("logged_in") if isinstance(s.grant, dict) else getattr(s.grant, "logged_in", None)
+        ok = await profiles.is_logged_in(s, marker) if marker else False
+        if ok and s.site and s.identity:
+            await profiles.save_state(s, s.site, s.identity, self.profiles_base)
+        self._release(token)
+        self._record(event="handoff_completed", session=s.name, namespace=s.namespace, site=s.site,
+                     outcome="logged_in" if ok else "not_logged_in")
+        return {"status": "logged_in" if ok else "not_logged_in"}

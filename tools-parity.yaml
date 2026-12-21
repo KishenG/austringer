@@ -1,0 +1,79 @@
+# Every difference between Austringer's tool surface and the pinned Playwright MCP, with the reason.
+# tests/test_tool_parity.py fails on a difference that is not listed here, and on a listed
+# difference that no longer exists (a stale reason is as misleading as a missing one).
+reference: "@playwright/mcp@0.0.87"
+
+# Tools the reference has and Austringer does not offer under that name.
+omitted:
+  browser_evaluate: "Runs page JavaScript. With it an agent can read a session token from storage and put it in a result."
+  browser_run_code_unsafe: "Runs arbitrary Playwright code in the server. Same exposure as evaluate, and it can bypass the policy."
+  browser_console_messages: "Console output can carry tokens and is not needed to drive or read a page. The human has the live view."
+  browser_network_requests: "Request listings expose headers and tokens. Refused requests are listed by browser_session_status instead."
+  browser_network_request: "Single request detail exposes headers and bodies."
+  browser_resize: "A pooled browser keeps one fixed viewport so sessions behave alike; screenshots and snapshots do not depend on it."
+  browser_emulate_media: "Not needed to read a page; deferred until a portal needs it."
+  browser_drag: "Not needed in 0.1; read mode drives forms and links. Revisit with the first portal that needs it."
+  browser_drop: "Not needed in 0.1; browser_file_upload covers the file case."
+
+# Tools renamed: reference name -> Austringer name.
+renamed:
+  browser_close:
+    to: browser_session_close
+    reason: "Austringer holds named sessions in a shared pool, so closing is closing a session, and the name says so."
+
+# Tools Austringer adds.
+added:
+  browser_session_open: "A session is opened against a named site grant, with its own browser context in the pool."
+  browser_session_status: "Lists the caller's sessions and the requests the policy refused, for the owner to review."
+  browser_session_close: "See the rename of browser_close."
+  browser_read: "Reads the page the agent has just driven, as markdown, through Crawl4AI (the reason this tool exists)."
+  browser_read_pdf: "Reads a PDF the driven page links to, through Crawl4AI's PDF path."
+  browser_login: "Logs in from a credential reference; the agent never holds the value."
+  browser_routine_save: "Saves the steps a session took as a per-site routine of role-and-name actions, never a secret."
+  browser_routine_run: "Replays a saved routine without the model; the first step that finds nothing stops it and returns a fresh snapshot."
+  browser_request_session: "Gives the owner a one-time link to paste a site's session cookie from their own browser, for a site that refuses a driven sign-in; the value never reaches the agent."
+  browser_site_request: "Adds a new site from a link: learns the addresses the page needs, then the owner allows the grant and records the terms decision on a one-time page."
+  browser_request_human: "Hands the page to the owner for a login step the tool cannot do (captcha, one-time code, approval)."
+
+# Parameters, per tool. Keys are the reference's tool names.
+params:
+  _every_tool:
+    added:
+      session: "Names the caller's session; the default is the caller's only session."
+  browser_click:
+    renamed: {target: ref}
+    omitted:
+      button: "Read mode clicks with the primary button."
+      modifiers: "Modifier clicks open downloads and new windows outside the policy's view."
+  browser_hover:
+    renamed: {target: ref}
+  browser_type:
+    renamed: {target: ref}
+  browser_select_option:
+    renamed: {target: ref}
+  browser_file_upload:
+    added:
+      ref: "The file input or button the files go to; the reference chooses from a pending chooser."
+  browser_snapshot:
+    omitted:
+      target: "Always snapshots the whole page."
+      depth: "Whole page only in 0.1."
+      boxes: "Bounding boxes are not used by any Austringer tool."
+      filename: "Output goes to the caller, never to a path on the server."
+  browser_find:
+    omitted:
+      filename: "Output goes to the caller, never to a path on the server."
+      regex: "Plain text only in 0.1."
+      maxResults: "Result size is capped by the server for every tool."
+  browser_tabs:
+    omitted:
+      url: "New tabs open blank and navigate through browser_navigate so the policy sees the URL."
+      isolatedContext: "Every Austringer session is already an isolated context."
+  browser_take_screenshot:
+    omitted:
+      element: "Whole-page screenshots only in 0.1."
+      target: "Whole-page screenshots only in 0.1."
+      filename: "Output goes to the caller, never to a path on the server."
+      type: "PNG only."
+      scale: "Fixed scale."
+      omitBackground: "Not needed to read a page."

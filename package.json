@@ -1,0 +1,8 @@
+{
+  "name": "austringer-test-reference",
+  "private": true,
+  "description": "Test reference only: Playwright MCP is the specification of tool behaviour, never shipped.",
+  "devDependencies": {
+    "@playwright/mcp": "0.0.87"
+  }
+}

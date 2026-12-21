@@ -1,0 +1,176 @@
+"""Approved vault login: nothing is read from the vault until a human approves this login.
+
+The agent calls browser_login; with no live grant the broker returns `needs_approval` and an approve
+link, and reads nothing. The human opens the link (over the tailnet), sees the site, identity,
+agent and page, and chooses: approve this login (default), approve this site for 12 hours, or refuse.
+A refusal or expiry fills nothing.
+
+First use of a vault item: when the host reports the item is not on its allow-list,
+the same page also asks to add it, showing the item's name as the vault holds it; a yes adds it on the host before the login
+is granted. The page answers only to the approver's own tailnet identity: Tailscale Serve puts Tailscale-User-Login on
+requests from a person, never from a tagged device, and strips copies sent by a client.
+"""
+import html
+import secrets
+import time
+from dataclasses import dataclass
+from typing import Optional
+
+ONCE = "once"
+SITE_12H = "site-12h"
+REFUSE = "refuse"
+DECISIONS = (ONCE, SITE_12H, REFUSE)
+
+
+class ApprovalError(Exception):
+    pass
+
+
+@dataclass
+class Grant:
+    scope: str
+    expires: float
+
+
+class Approvals:
+    def __init__(self, base_url: str, ttl_seconds: float = 600.0, site_ttl_seconds: float = 12 * 3600.0,
+                 audit=None, clock=time.monotonic, approver_login: Optional[str] = None,
+                 require_identity: bool = False):
+        self.base_url = base_url.rstrip("/")
+        self.ttl = ttl_seconds
+        self.site_ttl = site_ttl_seconds
+        self.audit = audit
+        self.clock = clock
+        self.approver_login = approver_login        # the one Tailscale user who may answer
+        self.require_identity = require_identity    # True: with no approver_login configured, nobody may answer
+        self.allower = None                         # async (ref): adds an item to the host's allow-list
+        self._pending = {}      # token -> request dict
+        self._grants = {}       # (namespace, site, identity) -> Grant
+
+    def _record(self, **fields):
+        if self.audit is not None:
+            self.audit.record(**fields)
+
+    def request(self, namespace, site, identity, page_url, allow=None) -> dict:
+        """allow: {"ref", "name"} when the vault item is not yet on the host's allow-list."""
+        token = secrets.token_urlsafe(24)
+        expires = self.clock() + self.ttl
+        self._pending[token] = {"namespace": namespace, "site": site, "identity": identity,
+                                "page_url": page_url, "expires": expires, "allow": allow}
+        return {"token": token, "approve": f"{self.base_url}/a/{token}", "expires_in_s": int(self.ttl)}
+
+    def pending(self, token) -> Optional[dict]:
+        req = self._pending.get(token)
+        if req is None or req["expires"] < self.clock():
+            self._pending.pop(token, None)
+            return None
+        return req
+
+    async def decide(self, token, decision):
+        if decision not in DECISIONS:
+            raise ApprovalError(f"unknown decision {decision!r}")
+        req = self.pending(token)
+        if req is None:
+            raise ApprovalError("this approval link is unknown, used or expired")
+        allow = req.get("allow")
+        if allow and decision != REFUSE:
+            if self.allower is None:
+                raise ApprovalError("this item cannot be added to the allow-list here")
+            try:
+                await self.allower(allow["ref"])
+            except Exception:
+                self._record(event="allow_list_add", site=req["site"], outcome="failed")
+                raise ApprovalError("the host did not add the item to the allow-list; try the login again")
+            self._record(event="allow_list_add", site=req["site"], outcome="added")
+        del self._pending[token]
+        key = (req["namespace"], req["site"], req["identity"])
+        scope = None
+        if decision == ONCE:
+            self._grants[key] = Grant(ONCE, self.clock() + self.ttl)
+            scope = ONCE
+        elif decision == SITE_12H:
+            self._grants[key] = Grant(SITE_12H, self.clock() + self.site_ttl)
+            scope = SITE_12H
+        self._record(event="approval_decided", site=req["site"], identity=req["identity"],
+                     namespace=req["namespace"], outcome=decision, scope=scope)
+        return {"decision": decision}
+
+    def consume(self, namespace, site, identity) -> bool:
+        """True when a live grant covers this login; a one-time grant is spent by this call."""
+        key = (namespace, site, identity)
+        g = self._grants.get(key)
+        if g is None or g.expires < self.clock():
+            self._grants.pop(key, None)
+            return False
+        if g.scope == ONCE:
+            del self._grants[key]
+        return True
+
+
+PAGE = """<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>Approve a login</title>
+<style>body{{font:18px system-ui;margin:1.2rem;max-width:30rem}}button{{font:inherit;padding:.8rem 1rem;
+margin:.4rem 0;width:100%}}dd{{margin:0 0 .6rem 0;font-weight:600;word-break:break-all}}dt{{color:#555}}</style>
+<h1>Approve a login?</h1>
+<dl><dt>Site</dt><dd>{site}</dd><dt>Identity</dt><dd>{identity}</dd><dt>Agent</dt><dd>{namespace}</dd>
+<dt>Page</dt><dd>{page}</dd>{first_use}</dl>
+<form method=post>
+<button name=decision value=once>{once}</button>
+<button name=decision value=site-12h>{site12}</button>
+<button name=decision value=refuse>Refuse</button></form>"""
+
+FIRST_USE = "<dt>First use</dt><dd>Add the vault item &ldquo;{name}&rdquo; to the allow-list, so Austringer may use it from now on</dd>"
+
+
+def _authorised(approvals, request):
+    """None when the caller may answer, else the refusal text."""
+    want = approvals.approver_login
+    if not want:
+        return "approver identity is not configured" if approvals.require_identity else None
+    if request.headers.get("Tailscale-User-Login", "") != want:
+        return "this page answers only to the approver's own device"
+    return None
+
+
+def add_routes(app, approvals: Approvals):
+    """Register the approve page on an aiohttp application (the viewer server hosts it)."""
+    from aiohttp import web
+
+    async def show(request):
+        refused = _authorised(approvals, request)
+        if refused:
+            return web.Response(status=403, text=refused)
+        req = approvals.pending(request.match_info["token"])
+        if req is None:
+            return web.Response(status=404, text="This approval link is unknown, used or expired.")
+        allow = req.get("allow")
+        first_use = FIRST_USE.format(name=html.escape(allow.get("name") or "unnamed item")) if allow else ""
+        body = PAGE.format(site=html.escape(req["site"]), identity=html.escape(req["identity"]),
+                           namespace=html.escape(req["namespace"]), page=html.escape(req["page_url"]),
+                           first_use=first_use,
+                           once="Allow it and approve this login" if allow else "Approve this login",
+                           site12="Allow it and approve this site for 12 hours" if allow
+                           else "Approve this site for 12 hours")
+        return web.Response(text=body, content_type="text/html")
+
+    async def decide(request):
+        refused = _authorised(approvals, request)
+        if refused:
+            return web.Response(status=403, text=refused)
+        form = await request.post()
+        try:
+            res = await approvals.decide(request.match_info["token"], form.get("decision", ""))
+        except ApprovalError as e:
+            return web.Response(status=400, text=str(e))
+        return web.Response(text=f"Recorded: {res['decision']}. You can close this page.")
+
+    app.router.add_get("/a/{token}", show)
+    app.router.add_post("/a/{token}", decide)
+
+
+def approval_app(approvals: Approvals):
+    """An aiohttp application holding only the approve page, for the server process to host."""
+    from aiohttp import web
+    app = web.Application()
+    add_routes(app, approvals)
+    return app

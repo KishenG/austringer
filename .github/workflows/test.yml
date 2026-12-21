@@ -1,0 +1,46 @@
+# Tests on every pull request and nightly.
+# pinned: the project's own pins; failure blocks the merge.
+# latest: the newest upstream releases; failure is reported and does not block. The nightly
+# upstream-watch workflow (watch.yml) opens the issue for each newer release, with its canary result.
+name: test
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "31 4 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  pinned:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Every test file on the pinned set
+        run: sh scripts/canary.sh
+  latest:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Every test file on the latest upstream releases
+        env:
+          CANARY_UPGRADE: "--upgrade crawl4ai playwright mcp"
+        run: sh scripts/canary.sh

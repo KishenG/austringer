@@ -1,0 +1,60 @@
+# Nightly upstream watcher. One issue per newer release or advisory, with the canary
+# result for the newer release. Proof runs: start it by hand with `pins` set to an older release
+# (for example `--pin playwright=1.40.0`) and `extra` to a version with a known advisory
+# (for example `--extra PyPI:requests=2.19.0`).
+name: upstream-watch
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+    inputs:
+      pins:
+        description: "Extra watcher arguments, for proof runs"
+        required: false
+        default: ""
+permissions:
+  contents: read
+  issues: write
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      WATCH_ARGS: ${{ inputs.pins }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Poll PyPI, npm and OSV against the pins
+        run: |
+          pip install --quiet packaging
+          # shellcheck disable=SC2086
+          python3 scripts/upstream_watch.py $WATCH_ARGS > report.json
+          cat report.json
+      - name: Canary against the newer releases
+        run: |
+          upgrade="$(jq -r '[.newer[] | select(.ecosystem == "PyPI" and .package != "playwright-core") | "\(.package)==\(.latest)"] | join(" ")' report.json)"
+          if [ -n "$upgrade" ]; then
+            CANARY_UPGRADE="$upgrade" sh scripts/canary.sh > canary.txt 2>&1 || true
+            tail -n 40 canary.txt
+          else
+            : > canary.txt
+          fi
+      - name: Open one issue per finding
+        run: |
+          gh label create upstream --color 0e8a16 --description "A newer upstream release" 2>/dev/null || true
+          gh label create security --color d93f0b --description "An advisory on a pinned release" 2>/dev/null || true
+          python3 scripts/watch_issues.py report.json canary.txt > issues.json
+          jq -c '.[]' issues.json | while read -r issue; do
+            title="$(printf '%s' "$issue" | jq -r .title)"
+            label="$(printf '%s' "$issue" | jq -r '.labels[0]')"
+            open="$(gh issue list --state open --label "$label" --search "in:title \"$title\"" --json title --jq "[.[] | select(.title == \"$title\")] | length")"
+            if [ "$open" = "0" ]; then
+              printf '%s' "$issue" | jq -r .body > body.md
+              gh issue create --title "$title" --label "$label" --body-file body.md
+            fi
+          done

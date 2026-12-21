@@ -1,0 +1,6 @@
+# A grant for one public page, read with no login. See docs/sites.md for every key.
+site: example
+origins:
+  - https://example.com
+mode: read
+min_interval_seconds: 2

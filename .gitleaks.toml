@@ -1,0 +1,7 @@
+# The only known finding is the fake login password in the test fixture portal.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "fake fixture password"
+regexes = ['''PASSWORD = "s3cret"''']

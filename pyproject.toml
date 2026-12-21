@@ -1,0 +1,41 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "austringer"
+version = "0.1.0.dev0"
+description = "Drive a logged-in browser and read the page as markdown, in one session, for AI agents."
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+authors = [{ name = "Kishen Gajjar" }]
+keywords = ["mcp", "browser", "playwright", "crawl4ai", "agents", "markdown"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Developers",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Internet :: WWW/HTTP :: Browsers",
+]
+requires-python = ">=3.10"
+dependencies = [
+  "crawl4ai==0.9.6",
+  "playwright==1.66.0",
+  "mcp==2.3.0",
+  "aiohttp>=3.9",
+  "pyyaml>=6",
+]
+
+[project.urls]
+Homepage = "https://github.com/KishenG/austringer"
+Issues = "https://github.com/KishenG/austringer/issues"
+Changelog = "https://github.com/KishenG/austringer/blob/main/CHANGELOG.md"
+
+[project.scripts]
+austringer = "austringer.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["austringer*"]

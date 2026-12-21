@@ -1,0 +1,23 @@
+# Daily canary: the whole suite, in a real Chromium, on the pinned set.
+# The fixture is served by the tests themselves on the runner; GitHub Pages is static and cannot
+# answer a login POST, so it cannot stand in for the portal (recorded in the build ledger).
+name: canary
+on:
+  schedule:
+    - cron: "43 4 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  canary:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Whole suite in real Chromium
+        run: sh scripts/canary.sh
