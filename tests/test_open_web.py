@@ -71,7 +71,7 @@ async def main():
     check("O3a POST is refused", not p.decide("POST", "https://one.example/form", True).allow)
     with p.login_window():
         check("O3b no login window opens a POST", not p.decide("POST", "https://one.example/login").allow)
-    for url in ["http://127.0.0.1/", "http://10.0.0.5/", "http://192.168.1.1/", "http://100.68.122.1:3135/",
+    for url in ["http://127.0.0.1/", "http://10.0.0.5/", "http://192.168.1.1/", "http://100.64.0.1/",
                 "http://169.254.169.254/latest", "http://[::ffff:10.0.0.1]/"]:
         check(f"O4a {url} is refused", not p.decide("GET", url, True).allow, p.decide("GET", url, True))
     check("O4b credentials in a URL are refused", not p.decide("GET", "https://u:p@one.example/", True).allow)
