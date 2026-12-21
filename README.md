@@ -11,6 +11,10 @@ Austringer gives an agent the verbs of Playwright MCP (navigate, snapshot, click
 
 Status: pre-release 0.1. No PyPI release has been made yet; install from a checkout. It is used by its author against real sites, the interface may still change, and [CHANGELOG.md](CHANGELOG.md) records every change.
 
+![An illustration of the flow: the agent opens a session, the broker signs in, a two-factor page is handed to a person on their phone, then the agent clicks through and reads the results as markdown](docs/img/austringer-flow.gif)
+
+*An illustration of the flow on a made-up site, not a recording of a real session.*
+
 ## Why it exists
 
 Agents are good at reading and bad at getting to the page worth reading. The pages that matter to a person's work often sit behind a login, a search form or a filter, and the tools that exist do half the job each: a browser driver returns an accessibility snapshot meant for clicking, and a page-to-markdown crawler cannot sign in and click through. Austringer does both in one session, for the jobs below.
