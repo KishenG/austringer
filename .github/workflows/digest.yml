@@ -1,0 +1,41 @@
+# Weekly digest, no model involved. Opens one issue, assigned to the owner, only when someone other than
+# the owner or a bot opened an issue or pull request or left a comment in the last seven days.
+# A quiet week opens nothing. Cron is UTC: 08:23 is 09:23 in summer.
+name: weekly-digest
+on:
+  schedule:
+    - cron: "23 8 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write
+jobs:
+  digest:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      OWNER: ${{ github.repository_owner }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Read the week's activity
+        run: |
+          since="$(date -u -d '7 days ago' +%Y-%m-%dT%H:%M:%SZ)"
+          echo "SINCE=$since" >> "$GITHUB_ENV"
+          gh api --paginate "repos/$REPO/issues?state=all&since=$since&per_page=100" > issues.json
+          gh api --paginate "repos/$REPO/issues/comments?since=$since&per_page=100" > comments.json
+          gh api "repos/$REPO" > repo.json
+      - name: Open the digest when there is something in it
+        run: |
+          python3 scripts/weekly_digest.py issues.json comments.json repo.json --owner "$OWNER" --since "$SINCE" --name "$REPO" > digest.json
+          title="$(jq -r '.title // empty' digest.json)"
+          if [ -n "$title" ]; then
+            jq -r .body digest.json > body.md
+            gh label create digest --color 5319e7 --description "Weekly activity digest" 2>/dev/null || true
+            gh issue create --title "$title" --label digest --assignee "$OWNER" --body-file body.md
+          else
+            echo "quiet week, no digest"
+          fi

@@ -164,7 +164,7 @@ The tool is a second line of defence. Run it on a host where the browser has no 
 
 ## Upstream alignment
 
-Austringer pins `crawl4ai`, `playwright` and `mcp`, and does not fork them. A nightly job (`.github/workflows/watch.yml`) compares the pins with PyPI, npm and OSV and opens one issue per newer release or advisory, with the test result for that release. `PATCHES.md` lists the one private Crawl4AI access Austringer relies on and the test that guards it.
+Austringer pins `crawl4ai`, `playwright` and `mcp`, and does not fork them. A nightly job (`.github/workflows/watch.yml`) compares the pins with PyPI, npm and OSV and opens one issue per newer release or advisory, with the test result for that release. `PATCHES.md` lists the one private Crawl4AI access Austringer relies on and the test that guards it. A weekly job (`.github/workflows/digest.yml`) opens one issue for the owner only when someone else has opened an issue or pull request or commented that week; a quiet week opens nothing.
 
 ## Tests
 
