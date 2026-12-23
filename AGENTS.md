@@ -8,4 +8,5 @@ This repository was built with AI agents and expects them. Read [CONTRIBUTING.md
 - Never add a real portal, employer or person to examples, docs or tests. Nothing personal, and nothing about any one deployment (its hosts, addresses or accounts), belongs in this repository.
 - Security-relevant files: `policy.py`, `broker.py`, `scrub.py`, `approval.py`, `viewer.py`, `cookies.py`, `server.py` (tool allow-list). Change them only with a test that fails first.
 - Commits: `type(area): summary`. Pull requests describe what was run and what was not.
+- Never put a link to a private AI session in a commit message, pull request title or description, even where your tool adds one by default. The `session-links` check fails on it. End commits with `Co-authored-by: Claude <noreply@anthropic.com>` only.
 - Disclose AI use in the pull request, as CONTRIBUTING.md asks.
