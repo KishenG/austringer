@@ -1,6 +1,8 @@
 import asyncio, re, sys, subprocess, time, urllib.request, os
 from playwright.async_api import async_playwright
 from crawl4ai import AsyncWebCrawler, BrowserConfig, CrawlerRunConfig
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+from chrome import start_chrome
 from fixture_site import serve
 
 PASSED = FAILED = 0
@@ -15,13 +17,11 @@ def ref_of(snapshot, role, name):
 
 async def main():
     srv, base = serve()
-    chrome = subprocess.Popen([os.environ["CHROME"], "--headless=new", "--no-sandbox", "--remote-debugging-port=9333",
-        "--user-data-dir=/tmp/spike/profile", "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    chrome = start_chrome(9333)
     for _ in range(50):
         try: urllib.request.urlopen("http://127.0.0.1:9333/json/version"); break
         except Exception: time.sleep(0.2)
-    chrome2 = subprocess.Popen([os.environ["CHROME"], "--headless=new", "--no-sandbox", "--remote-debugging-port=9334",
-        "--user-data-dir=/tmp/spike/profile2", "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    chrome2 = start_chrome(9334)
     time.sleep(2)
     async with async_playwright() as p:
         browser = await p.chromium.connect_over_cdp("http://127.0.0.1:9333")
