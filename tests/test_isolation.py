@@ -68,6 +68,17 @@ async def main():
     except CapExceeded:
         refused = True
     check("I9 memory guard refuses a session above 80 percent", refused)
+    # the defaults the server runs with: four agents at once
+    reg5 = Registry(source=PoolSource(URL), memory_fraction=lambda: 0.0)
+    opened = []
+    for agent in ("agent-a", "agent-b", "agent-c", "agent-d", "agent-e"):
+        try:
+            await reg5.open(agent, "main")
+            opened.append(agent)
+        except CapExceeded:
+            pass
+    check("I10 the default admits four agents at once and refuses a fifth", len(opened) == 4, opened)
+    await reg5.close_all()
     chrome.terminate()
     srv.shutdown()
     done()
