@@ -118,7 +118,7 @@ class Session:
 
 
 class Registry:
-    def __init__(self, source=None, max_total=3, max_per_agent=2, idle_seconds=600.0,
+    def __init__(self, source=None, max_total=4, max_per_agent=2, idle_seconds=600.0,
                  hard_seconds=1800.0, reap_interval=1.0, memory_limit_fraction=0.8,
                  memory_fraction: Callable[[], Optional[float]] = container_memory_fraction,
                  profiles_base: Optional[str] = None):
