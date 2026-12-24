@@ -1,5 +1,7 @@
 import asyncio, sys, subprocess, time, urllib.request, os
 from crawl4ai import AsyncWebCrawler, BrowserConfig, CrawlerRunConfig
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+from chrome import start_chrome
 from fixture_site import serve
 PASSED = FAILED = 0
 def check(name, cond, detail=""):
@@ -14,8 +16,7 @@ async def login(crawler, base, sid):
     return ctx, page
 async def main():
     srv, base = serve()
-    chrome = subprocess.Popen([os.environ["CHROME"], "--headless=new", "--no-sandbox", "--remote-debugging-port=9336",
-        "--user-data-dir=/tmp/spike/profile4", "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    chrome = start_chrome(9336)
     for _ in range(50):
         try: urllib.request.urlopen("http://127.0.0.1:9336/json/version"); break
         except Exception: time.sleep(0.2)
