@@ -29,7 +29,7 @@ Agents are good at reading and bad at getting to the page worth reading. The pag
 
 ## What it does
 
-An agent opens a session for a site, logs in, clicks through to a search, and reads the results page as markdown, all on the same page. Several agents can do this at once, each in its own isolated browser context (by default 3 sessions in total and 2 per agent; see [docs/configuration.md](docs/configuration.md)).
+An agent opens a session for a site, logs in, clicks through to a search, and reads the results page as markdown, all on the same page. Several agents can do this at once, each in its own isolated browser context (by default 4 sessions in total and 2 per agent; see [docs/configuration.md](docs/configuration.md)).
 
 ## How it works
 

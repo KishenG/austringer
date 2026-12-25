@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "austringer"
-version = "0.1.0.dev0"
+version = "0.1.0"
 description = "Drive a logged-in browser and read the page as markdown, in one session, for AI agents."
 readme = "README.md"
 license = "Apache-2.0"
