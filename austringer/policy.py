@@ -23,6 +23,7 @@ MAX_REFUSALS = 200
 NO_NETWORK_SCHEMES = {"about", "data", "blob"}
 # Where a bot check runs its own page. It is a frame that posts, so it belongs in a grant's `origins`.
 CHECK_ORIGINS = {"https://challenges.cloudflare.com"}
+CHECK_SUBDOMAINS = ".challenges.cloudflare.com"     # the check calls names under its own host; they come with it
 
 
 class Refused(Exception):
@@ -75,6 +76,7 @@ class Policy:
             raise ValueError("allow_loopback_for_tests needs AUSTRINGER_TEST=1")
         self.origins = {_norm_origin(o) for o in origins}
         self.subresource_origins = {_norm_origin(o) for o in subresource_origins}
+        self.has_check = any(_norm_origin(o) in self.origins for o in CHECK_ORIGINS)
         self.mode = mode
         self.allow_post = [re.compile(p) for p in allow_post]
         self.allow_loopback = allow_loopback_for_tests
@@ -119,6 +121,8 @@ class Policy:
         except ValueError:
             ip = None
         o = _origin(parts)
+        if self.has_check and scheme == "https" and o[2] == 443 and host.endswith(CHECK_SUBDOMAINS):
+            o = _norm_origin("https://challenges.cloudflare.com")
         listed = self.any_public or o in self.origins or (not navigation and o in self.subresource_origins)
         if ip is not None:
             why = blocked_address(ip, self._loopback_ok(o))
@@ -209,6 +213,87 @@ def _passthrough_headers(headers: dict) -> dict:
     return {k: v for k, v in headers.items() if k.lower() not in drop}
 
 
+class BrowserFetch:
+    """Let the browser send its own requests on a site with a bot check, and still check every redirect hop.
+
+    A check compares what the page reports with the connection it arrives on, and `route.fetch` sends requests from
+    Playwright's own HTTP client, not from Chromium. DevTools' Fetch domain pauses each hop of a redirect as a new
+    event (measured 25 December 2026, Chromium 1259), which `context.route` does not show. A frame in its own process
+    needs its own guard, and a request that no guard has seen goes the old way, through `route.fetch`.
+    """
+
+    def __init__(self, s, policy):
+        self.s, self.policy, self.ctx = s, policy, s.context
+        self.seen = {}          # page or frame -> {(method, url): how many the guard has paused}
+        self.tasks = set()
+
+    def _spawn(self, coro):
+        t = asyncio.ensure_future(coro)
+        self.tasks.add(t)
+        t.add_done_callback(self.tasks.discard)
+
+    async def start(self):
+        self.ctx.on("page", lambda p: self._spawn(self.watch(p)))
+        for p in self.ctx.pages:
+            await self.watch(p)
+
+    async def watch(self, page):
+        page.on("framenavigated", lambda f: f.parent_frame and self._spawn(self.guard(f, f)))
+        await self.guard(page, page.main_frame)
+
+    async def guard(self, target, frame):
+        try:
+            cdp = await self.ctx.new_cdp_session(target)
+        except Exception:
+            return              # the frame shares its parent's process and its guard, or is gone
+        seen = {}
+        cdp.on("Fetch.requestPaused", lambda e: self._spawn(self._paused(cdp, seen, e)))
+        try:
+            await cdp.send("Fetch.enable", {"patterns": [{"urlPattern": "*"}]})
+        except Exception:
+            return
+        self.seen[frame] = seen
+
+    async def _paused(self, cdp, seen, e):
+        req, rid = e["request"], e["requestId"]
+        why = None
+        if e.get("redirectedRequestId"):
+            if e.get("resourceType") in ("Document", "XHR", "Fetch"):
+                nav = e["resourceType"] == "Document"
+                try:
+                    d = await self.policy.decide_resolving(req["method"], req["url"], nav)
+                except Exception:
+                    d = Decision(False, "policy error")
+                if not d.allow:
+                    why = f"redirect: {d.reason}"
+                    _record(self.s, req["method"], req["url"], why, nav, e["resourceType"].lower())
+        else:
+            k = (req["method"], req["url"])
+            seen[k] = seen.get(k, 0) + 1
+        try:
+            if why:
+                await cdp.send("Fetch.failRequest", {"requestId": rid, "errorReason": "BlockedByClient"})
+            else:
+                await cdp.send("Fetch.continueRequest", {"requestId": rid})
+        except Exception:
+            pass                # the page has gone
+
+    def holds(self, request) -> bool:
+        """A guard has paused this request, so it will pause its redirects too."""
+        try:
+            f = request.frame
+        except Exception:
+            return False
+        k = (request.method, request.url)
+        while f is not None:
+            seen = self.seen.get(f)
+            if seen and seen.get(k):
+                seen[k] -= 1
+                return True
+            f = f.parent_frame
+        return False
+
+
 async def install(s, policy: Policy):
     """Install the policy on the session's context. Every request passes through it.
 
@@ -224,6 +309,9 @@ async def install(s, policy: Policy):
     from urllib.parse import urljoin
     s.policy = policy
     ctx = s.context
+    own = BrowserFetch(s, policy) if policy.has_check else None
+    if own is not None:
+        await own.start()
 
     async def refuse(route, request, url, reason, navigation):
         _record(s, request.method, url, reason, navigation, request.resource_type)
@@ -238,6 +326,8 @@ async def install(s, policy: Policy):
         if not d.allow:
             return await refuse(route, request, request.url, d.reason, nav)
         if request.resource_type in STATIC_TYPES or d.reason == "no network":
+            return await route.continue_()
+        if own is not None and own.holds(request):
             return await route.continue_()
         url, method = request.url, request.method
         try:

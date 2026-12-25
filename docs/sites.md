@@ -81,13 +81,15 @@ Some sites show a Cloudflare check before the page. Austringer does not solve it
 - `browser_request_human` loads the check again when the person takes over, because its first attempt is refused in read mode.
 - When the check has gone, the hand-over ends as `check_passed` and the pass is stored for the next session. How long it lasts is the site's choice.
 
-This is tested against a stand-in page, not against Cloudflare, which may still refuse the browser.
+With that origin listed, the browser sends its own requests instead of Austringer fetching for it, and names under `challenges.cloudflare.com` are allowed with it. Redirects are still checked at every hop (`tests/test_browser_fetch.py`).
+
+This is tested against a stand-in page. A person's try at a real Cloudflare check on 25 December 2026, before this change, did not pass, and Cloudflare may still refuse the browser.
 
 Sources: `austringer/handoff.py`, `austringer/addsite.py`, `tests/test_bot_check.py`.
 
 ## Address denylist and redirects
 
-A request is refused before it is sent when its host, or any address a host name resolves to, is loopback, in the tailnet range 100.64.0.0/10, private, link-local, multicast, reserved or unspecified (IPv4-mapped IPv6 is unwrapped first), when the URL carries credentials, or when the scheme is not http or https. Redirects are not left to the browser: document, frame, fetch and XHR requests are fetched with redirects off, every `Location` is checked against the same rules and the grant (at most 10 hops), and a redirect to an origin outside the grant is refused.
+A request is refused before it is sent when its host, or any address a host name resolves to, is loopback, in the tailnet range 100.64.0.0/10, private, link-local, multicast, reserved or unspecified (IPv4-mapped IPv6 is unwrapped first), when the URL carries credentials, or when the scheme is not http or https. Redirects are not left to the browser: document, frame, fetch and XHR requests are fetched with redirects off, every `Location` is checked against the same rules and the grant (at most 10 hops), and a redirect to an origin outside the grant is refused. On a grant that lists a bot check, the browser sends these requests itself and DevTools' Fetch domain pauses each hop for the same rules.
 
 Sources: `austringer/policy.py` (`blocked_address`, `Policy.decide`, `install`). The code notes that DNS can change between check and use, so also keep the container's network from routing to internal ranges.
 
