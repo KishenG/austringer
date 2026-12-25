@@ -55,7 +55,7 @@ async def main():
         ctx = await vb.new_context(**PHONE)
         vp = await ctx.new_page()
         await vp.goto(tk["view"])
-        await vp.wait_for_function("document.getElementById('v').src.startsWith('data:image/jpeg')", timeout=15000)
+        await vp.wait_for_function("document.getElementById('v').src.startsWith('blob:')", timeout=15000)
         await asyncio.sleep(1.0)
         during = await s.page.evaluate("window.innerWidth")
         check("L1 while the phone holds the view, the driven page is phone-sized", during == 412, (before, during))
@@ -91,7 +91,7 @@ async def main():
         # the session closes under a live view: the view says so, and the link answers expired
         vp = await ctx.new_page()
         await vp.goto(tk["view"])
-        await vp.wait_for_function("document.getElementById('v').src.startsWith('data:image/jpeg')", timeout=15000)
+        await vp.wait_for_function("document.getElementById('v').src.startsWith('blob:')", timeout=15000)
         await reg.close("agent-a", "main")
         try:
             await vp.wait_for_function("document.getElementById('st').textContent.includes('ended')", timeout=8000)

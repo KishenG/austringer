@@ -1,6 +1,6 @@
 """Driving tools: Playwright's public API on the page the session's crawler holds.
 
-Names and meanings follow Playwright MCP 0.0.87. Tools take an element ref from
+Names and meanings follow Playwright MCP 0.0.88. Tools take an element ref from
 the latest snapshot, never a selector: a selector can reach elements the snapshot never showed the
 model. Refs come from `page.aria_snapshot(mode="ai")` and resolve through `page.get_by_ref`.
 """
@@ -332,8 +332,8 @@ def _upload_dir():
     return os.path.realpath(os.environ.get("UPLOAD_DIR", ""))
 
 
-async def file_upload(s, ref, paths):
-    _guard(s)
+def upload_paths(paths):
+    """The real paths of files inside the upload directory, the only files an agent may hand to a page."""
     base = _upload_dir()
     if not base or base == os.path.realpath(""):
         raise UploadRefused("uploads are disabled: UPLOAD_DIR is not set")
@@ -343,6 +343,12 @@ async def file_upload(s, ref, paths):
         if os.path.commonpath([rp, base]) != base or not os.path.isfile(rp):
             raise UploadRefused(f"{p!r} is not a file inside the upload directory")
         real.append(rp)
+    return real
+
+
+async def file_upload(s, ref, paths):
+    _guard(s)
+    real = upload_paths(paths)
     loc = await _locator(s, ref)
     async with s.page.expect_file_chooser(timeout=ACTION_TIMEOUT_MS) as fc:
         await loc.click(timeout=ACTION_TIMEOUT_MS)

@@ -21,6 +21,8 @@ The file must be a mapping. Unknown keys are ignored by `parse_grant`. The folde
 | `open_web` | `true` or absent | absent | Reads any public address with no `origins` list, read only (GET, HEAD, OPTIONS), with no login, no stored profile and no cookie paste. The address denylist applies as for any grant. It may not carry `origins`, `subresource_origins`, `allow_post`, `credential`, `login`, `code_from`, `session_cookies`, `logged_in` or `browser`: `an open_web grant may not carry ...`. Any other value: `open_web is true or absent`. See [Reading the open web](#reading-the-open-web). |
 | `min_interval_seconds` | number | `0` | Minimum seconds between navigations in a session; the driver sleeps for the rest. Converted with `float()`; a non-number raises a plain `ValueError`. Negative values are not rejected and act as no delay. |
 | `browser` | string | `headless` | `headless` or `headful`, else `browser is headless or headful`. `headful` asks a pool for a visible browser (see configuration.md). |
+| `allow_evaluate` | `true` or `false` | `false` | Lets agents run JavaScript on the site's pages with `browser_evaluate`. Refused beside `credential`: `a grant with a credential cannot allow_evaluate: page script could read the password`. |
+| `allow_console` | `true` or `false` | `false` | Lets agents read the site's console with `browser_console_messages`. Pages sometimes log tokens. |
 | `session_cookies` | list of `{name, domain}` | `[]` | Cookies a human may paste with `browser_request_session`. Not a list: `session_cookies is a list of {name, domain}`. Each needs `name` and `domain`: `each session cookie needs a name and a domain`. The domain (leading dot ignored) must equal, or be a parent of, the host of at least one entry in `origins`, else `session cookie 'x': domain 'd' covers none of the grant's origins`. |
 
 `load_grant` reads `sites/<site>/site.yaml` with `yaml.safe_load`; a missing file raises `FileNotFoundError`.
@@ -57,6 +59,31 @@ min_interval_seconds: 2
 ```
 
 It still needs a `TERMS.md` with your decision, but that decision covers the mode, not any one site's terms. Every session starts with a fresh browser context: nothing is loaded from or saved to a profile, so several agents can read the open web at once within the session caps. `browser_login`, `browser_request_human` and `browser_request_session` refuse on it. Only GET, HEAD and OPTIONS pass, so forms that post do not submit. Loopback, private, link-local and tailnet addresses stay refused on every request and redirect hop, so it cannot reach your own network's pages.
+
+## Script, console and request detail
+
+| Tool | Runs on |
+|---|---|
+| `browser_evaluate` | a grant with `allow_evaluate: true`, or an `open_web` grant |
+| `browser_console_messages` | a grant with `allow_console: true`, or an `open_web` grant |
+| `browser_network_requests` | every grant: method, address, status and type. Outside `open_web`, values of parameters whose names look secret (`token`, `code`, `session` and similar) are replaced. A secret in the path of an address is not recognised |
+| `browser_network_request` | an `open_web` grant only, because it shows headers and bodies |
+
+`allow_evaluate` lets an agent read anything the page can read, including tokens in page storage and cookies not marked HttpOnly. Allow it only on a site where that is acceptable. Script's own requests still pass the grant. Once script has run in a session, `browser_request_human` refuses there, and once a person has had the page, script refuses, so that script can never read what a person types. Close the session and open a new one to change over; a completed sign-in is kept.
+
+Sources: `austringer/devtools.py`, `tests/test_devtools.py`.
+
+## Sites with a bot check
+
+Some sites show a Cloudflare check before the page. Austringer does not solve it; a person can try to pass it in the live view:
+
+- The grant needs `https://challenges.cloudflare.com` under `origins`, not `subresource_origins`. The add-a-site page puts it there when you tick it.
+- `browser_request_human` loads the check again when the person takes over, because its first attempt is refused in read mode.
+- When the check has gone, the hand-over ends as `check_passed` and the pass is stored for the next session. How long it lasts is the site's choice.
+
+This is tested against a stand-in page, not against Cloudflare, which may still refuse the browser.
+
+Sources: `austringer/handoff.py`, `austringer/addsite.py`, `tests/test_bot_check.py`.
 
 ## Address denylist and redirects
 

@@ -103,7 +103,8 @@ async def learn(registry, namespace: str, url: str, rounds: int = LEARN_ROUNDS, 
                     target.add(o)
                     grew = True
             else:
-                kind = "frame" if frame else KINDS.get(r.get("type"), "other")
+                # a bot check is seen here only as a script, because its frame never got to load
+                kind = "frame" if frame or o in policy.CHECK_ORIGINS else KINDS.get(r.get("type"), "other")
                 if RANK[kind] < RANK.get(third.get(o), 99):
                     third[o] = kind
         if not grew:

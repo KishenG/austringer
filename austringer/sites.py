@@ -65,6 +65,11 @@ def parse_grant(data: dict, expect_site: Optional[str] = None) -> SiteGrant:
             raise GrantError("credential needs ref and bound_origin")
         if "password" in cred or "username" in cred:
             raise GrantError("a grant holds a credential reference, never the value")
+    for flag in ("allow_evaluate", "allow_console"):
+        if data.get(flag, False) not in (True, False):
+            raise GrantError(f"{flag} is true or false")
+    if data.get("allow_evaluate") and cred:
+        raise GrantError("a grant with a credential cannot allow_evaluate: page script could read the password")
     browser = data.get("browser", "headless")
     if browser not in ("headless", "headful"):
         raise GrantError("browser is headless or headful")

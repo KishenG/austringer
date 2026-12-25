@@ -35,7 +35,7 @@ class PoolSource:
 
     def browser_config(self, storage_state: Optional[str] = None, headful: bool = False) -> BrowserConfig:
         # headful: the pool's own option (sockpuppetbrowser `?headful=true`, Chrome under xvfb-run). Nothing else about
-        # the browser changes: no user agent, flags or stealth.
+        # the browser changes here; Crawl4AI's own defaults (user agent, automation flag) stay, see docs/configuration.md.
         url = self.cdp_url
         if headful:
             url += ("&" if "?" in url else "/?" if not url.endswith("/") else "?") + "headful=true"

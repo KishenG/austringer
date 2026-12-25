@@ -1,19 +1,11 @@
 # Every difference between Austringer's tool surface and the pinned Playwright MCP, with the reason.
 # tests/test_tool_parity.py fails on a difference that is not listed here, and on a listed
 # difference that no longer exists (a stale reason is as misleading as a missing one).
-reference: "@playwright/mcp@0.0.87"
+reference: "@playwright/mcp@0.0.88"
 
 # Tools the reference has and Austringer does not offer under that name.
 omitted:
-  browser_evaluate: "Runs page JavaScript. With it an agent can read a session token from storage and put it in a result."
   browser_run_code_unsafe: "Runs arbitrary Playwright code in the server. Same exposure as evaluate, and it can bypass the policy."
-  browser_console_messages: "Console output can carry tokens and is not needed to drive or read a page. The human has the live view."
-  browser_network_requests: "Request listings expose headers and tokens. Refused requests are listed by browser_session_status instead."
-  browser_network_request: "Single request detail exposes headers and bodies."
-  browser_resize: "A pooled browser keeps one fixed viewport so sessions behave alike; screenshots and snapshots do not depend on it."
-  browser_emulate_media: "Not needed to read a page; deferred until a portal needs it."
-  browser_drag: "Not needed in 0.1; read mode drives forms and links. Revisit with the first portal that needs it."
-  browser_drop: "Not needed in 0.1; browser_file_upload covers the file case."
 
 # Tools renamed: reference name -> Austringer name.
 renamed:
@@ -48,6 +40,24 @@ params:
   browser_hover:
     renamed: {target: ref}
   browser_type:
+    renamed: {target: ref}
+  browser_evaluate:
+    renamed: {target: ref}
+    omitted:
+      filename: "Output goes to the caller, never to a path on the server."
+      format: "Results are always JSON."
+  browser_console_messages:
+    omitted:
+      filename: "Output goes to the caller, never to a path on the server."
+  browser_network_requests:
+    omitted:
+      filename: "Output goes to the caller, never to a path on the server."
+  browser_network_request:
+    omitted:
+      filename: "Output goes to the caller, never to a path on the server."
+  browser_drag:
+    renamed: {startTarget: startRef, endTarget: endRef}
+  browser_drop:
     renamed: {target: ref}
   browser_select_option:
     renamed: {target: ref}

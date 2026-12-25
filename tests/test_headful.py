@@ -1,4 +1,4 @@
-"""A grant may ask for a visible browser; nothing else changes and nothing is disguised."""
+"""A grant may ask for a visible browser; Austringer changes nothing else about it."""
 from tharness import check, done
 from austringer.sites import GrantError, parse_grant
 from austringer.registry import LaunchSource, PoolSource

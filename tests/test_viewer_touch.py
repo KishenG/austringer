@@ -41,7 +41,7 @@ async def main():
         ctx = await vb.new_context(**PHONE)
         vp = await ctx.new_page()
         await vp.goto(tk["view"])
-        await vp.wait_for_function("document.getElementById('v').src.startsWith('data:image/jpeg')", timeout=15000)
+        await vp.wait_for_function("document.getElementById('v').src.startsWith('blob:')", timeout=15000)
 
         async def tap(selector):
             box = await s.page.locator(selector).bounding_box()

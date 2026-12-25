@@ -21,6 +21,8 @@ TAILNET = ipaddress.ip_network("100.64.0.0/10")
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 MAX_REFUSALS = 200
 NO_NETWORK_SCHEMES = {"about", "data", "blob"}
+# Where a bot check runs its own page. It is a frame that posts, so it belongs in a grant's `origins`.
+CHECK_ORIGINS = {"https://challenges.cloudflare.com"}
 
 
 class Refused(Exception):

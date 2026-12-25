@@ -74,7 +74,7 @@ async def main():
         vb = await p.chromium.launch(executable_path=os.environ["CHROME"], args=["--no-sandbox"])
         vp = await vb.new_page(viewport={"width": 900, "height": 700})
         await vp.goto(tk["view"])
-        await vp.wait_for_function("document.getElementById('v').src.startsWith('data:image/jpeg')", timeout=15000)
+        await vp.wait_for_function("document.getElementById('v').src.startsWith('blob:')", timeout=15000)
         check("H6 the view shows frames of the page", True)
 
         async def tap(selector):

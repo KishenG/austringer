@@ -6,12 +6,23 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 
 ## [0.1.0] - 2026-12-25
 
-First pre-release. Drive tools matching Playwright MCP, page-to-markdown reading in the same session, per-site grants with a `TERMS.md` gate, address denylist, credential broker, hand login with live view, cookie paste, add-a-site-from-a-link, per-agent tool allow-list, saved routines, new-since-last-run reads, mail codes, audit log, nightly upstream watcher and canary.
+First release. Drive tools matching Playwright MCP, page-to-markdown reading in the same session, per-site grants with a `TERMS.md` gate, address denylist, credential broker, hand login with live view, cookie paste, add-a-site-from-a-link, per-agent tool allow-list, saved routines, new-since-last-run reads, mail codes, audit log, nightly upstream watcher and canary.
 
 ### Added
+- `examples/compose`: Austringer and a Chromium with Docker Compose.
+- `browser_evaluate`, `browser_console_messages`, `browser_network_requests`, `browser_network_request`, `browser_resize`, `browser_emulate_media`, `browser_drag` and `browser_drop`. Script, console and request detail need the site grant's permission (`tests/test_devtools.py`).
 - `open_web: true` site grants: read any public page with the existing tools, read only, no login and nothing stored; the address denylist and redirect checks are unchanged (`tests/test_open_web.py`).
 - README: use-case section and two diagrams (architecture, a typical run).
 - Documentation: `docs/configuration.md`, `docs/sites.md`, `SECURITY.md`, `CONTRIBUTING.md`, `AGENTS.md`, example grant and `agents.yaml` under `examples/`.
 - Issue and pull request templates, Dependabot for GitHub Actions, secret-scan allowlist for test fixtures.
 - Weekly digest workflow (`.github/workflows/digest.yml`, `scripts/weekly_digest.py`): one issue for the owner when someone else was active that week, nothing on a quiet week (`tests/test_weekly_digest.py`).
 - Four sessions at once by default (2 per agent), and a test's browser closes with the test.
+
+### Changed
+- The live view sends raw pictures and only the newest one, and combines scrolling, so it no longer falls behind on a slow link (`tests/test_viewer_flow.py`).
+- Crawl4AI 0.9.7, Playwright 1.66.1, `mcp` 2.4.1; tool parity checked against Playwright MCP 0.0.88.
+- Python 3.11 is the minimum: `mcp` 2.4 needs it, and Python 3.10 reached end of life in October 2026.
+
+### Fixed
+- A bot check in the live view: it is loaded again when a person takes over, a pass is recognised and stored, and the add-a-site page saves its address where its frame may load (`tests/test_bot_check.py`).
+- The README said the browser is not disguised. Crawl4AI's defaults hide that it is automated and send a fixed user agent; the documents now say so.

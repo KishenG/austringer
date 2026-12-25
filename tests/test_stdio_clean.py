@@ -32,5 +32,5 @@ check("M3 read tools carry readOnlyHint",
       all(ro.get(n, {}).get("readOnlyHint") for n in ("browser_snapshot", "browser_find", "browser_read",
                                                       "browser_take_screenshot", "browser_session_status")), ro)
 check("M4 the omitted tools are absent",
-      not ({"browser_evaluate", "browser_run_code_unsafe", "browser_console_messages"} & names), sorted(names))
+      not ({"browser_run_code_unsafe", "browser_cookie_get", "browser_storage_state"} & names), sorted(names))
 done()
