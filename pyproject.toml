@@ -22,9 +22,9 @@ classifiers = [
 ]
 requires-python = ">=3.10"
 dependencies = [
-  "crawl4ai==0.9.6",
-  "playwright==1.66.0",
-  "mcp==2.3.0",
+  "crawl4ai==0.9.7",
+  "playwright==1.66.1",
+  "mcp==2.4.1",
   "aiohttp>=3.9",
   "pyyaml>=6",
 ]

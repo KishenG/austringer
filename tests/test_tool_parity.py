@@ -106,11 +106,11 @@ def broken(edit):
     return compare(ref, ours, p)
 
 
-check("P3 removing an omitted tool's entry fails", bool(broken(lambda p: p["omitted"].pop("browser_evaluate"))))
+check("P3 removing an omitted tool's entry fails", bool(broken(lambda p: p["omitted"].pop("browser_run_code_unsafe"))))
 check("P4 removing an added tool's entry fails", bool(broken(lambda p: p["added"].pop("browser_read"))))
 check("P5 removing a parameter rename fails", bool(broken(lambda p: p["params"]["browser_click"]["renamed"].pop("target"))))
 check("P6 removing the every-tool addition fails", bool(broken(lambda p: p["params"].pop("_every_tool"))))
 check("P7 a stale entry for a tool the reference lacks fails", bool(broken(lambda p: p["omitted"].update({"browser_nonexistent": "x"}))))
-check("P8 an entry with no reason fails", bool(broken(lambda p: p["omitted"].update({"browser_drag": ""}))))
+check("P8 an entry with no reason fails", bool(broken(lambda p: p["omitted"].update({"browser_run_code_unsafe": ""}))))
 check("P9 a tool removed from Austringer is caught", bool(compare(ref, {k: v for k, v in ours.items() if k != "browser_click"}, parity)))
 done()

@@ -1,8 +1,8 @@
 """MCP server: the tool surface, namespaces from bearer tokens, audit, size caps.
 
-Tool names and parameter names follow Playwright MCP 0.0.87 where the verb is the same, so an agent
-that knows one knows the other. `target` becomes `ref` (refs only). Tools that read or move a login
-(page JavaScript, cookies, storage) are omitted on purpose.
+Tool names and parameter names follow Playwright MCP 0.0.88 where the verb is the same, so an agent
+that knows one knows the other. `target` becomes `ref` (refs only). Cookie and storage tools are
+omitted on purpose; page script, console and request detail are gated by the site grant (devtools.py).
 """
 import base64
 import contextvars
@@ -19,7 +19,7 @@ from mcp.server.mcpserver import Context, Image, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp_types import ToolAnnotations
 
-from austringer import ATTRIBUTION, __version__, driver, policy, reader, records, routines, steplog
+from austringer import ATTRIBUTION, __version__, devtools, driver, policy, reader, records, routines, steplog
 from austringer.audit import Audit
 from austringer.broker import Broker, OriginMismatch
 from austringer.registry import CapExceeded, ProfileBusy, Registry, SessionNotFound
@@ -60,7 +60,7 @@ class ToolNotAllowed(Exception):
 
 
 FRIENDLY = (ToolNotAllowed, driver.RefOnly, driver.StaleRef, driver.DialogPending, driver.HumanInControl, driver.UploadRefused,
-            policy.Refused, driver.NoMatch, routines.RoutineError, OriginMismatch, CapExceeded, ProfileBusy, SessionNotFound, GrantError, reader.ReadFailed)
+            policy.Refused, driver.NoMatch, devtools.NotGranted, routines.RoutineError, OriginMismatch, CapExceeded, ProfileBusy, SessionNotFound, GrantError, reader.ReadFailed)
 
 
 def _text(result) -> Any:
@@ -164,6 +164,7 @@ def build_server(rt: Runtime, name: str = "austringer") -> MCPServer:
         else:
             s = await rt.registry.open(ns, session, site=site, identity=grant.identity, grant=grant.raw)
         await policy.install(s, grant.policy(**rt.policy_kwargs))
+        devtools.watch(s)
         s.min_interval = grant.min_interval_seconds
         if grant.open_web:
             return {"session": session, "site": site, "open_web": True, "mode": "read"}
@@ -187,7 +188,7 @@ def build_server(rt: Runtime, name: str = "austringer") -> MCPServer:
         await rt.registry.close(ns, session)
         return {"closed": session}
 
-    # -- drive (mirrors Playwright MCP 0.0.87) ------------------------------------------------
+    # -- drive (mirrors Playwright MCP 0.0.88) ------------------------------------------------
     @tool("browser_navigate", "interact")
     async def browser_navigate(ns, url: str, session: str = "main"):
         """Go to a URL. The site grant must allow its origin."""
@@ -270,6 +271,61 @@ def build_server(rt: Runtime, name: str = "austringer") -> MCPServer:
         """Search the snapshot for lines containing this text; returns them with their refs."""
         return await driver.find(_sess(ns, session), text=text)
 
+    # -- under the page (gated by the grant, see devtools.py) ----------------------------------
+    @tool("browser_evaluate", "interact")
+    async def browser_evaluate(ns, function: str, ref: Optional[str] = None, element: Optional[str] = None,
+                               session: str = "main"):
+        """Run JavaScript on the page: "() => ..." or, with ref, "(element) => ...". Returns JSON. The site grant
+        must allow it."""
+        return await devtools.evaluate(_sess(ns, session), function, ref)
+
+    @tool("browser_console_messages", "read", READ_ONLY)
+    async def browser_console_messages(ns, level: str = "info", all: bool = False, session: str = "main"):
+        """Console messages since the last navigation (level: error, warning, info, debug). The site grant must
+        allow it."""
+        return devtools.console(_sess(ns, session), level, all)
+
+    @tool("browser_network_requests", "read", READ_ONLY)
+    async def browser_network_requests(ns, static: bool = False, filter: Optional[str] = None, all: bool = False,
+                                       session: str = "main"):
+        """The requests since the last navigation: method, URL, status and type. filter keeps URLs
+        containing that text."""
+        return devtools.requests(_sess(ns, session), static, filter, all)
+
+    @tool("browser_network_request", "read", READ_ONLY)
+    async def browser_network_request(ns, index: int, part: Optional[str] = None, session: str = "main"):
+        """Headers and body of one request from browser_network_requests. open_web sessions only. part is
+        request-headers, request-body, response-headers or response-body."""
+        return await devtools.request_detail(_sess(ns, session), index, part)
+
+    # -- shape and drag -----------------------------------------------------------------------
+    @tool("browser_resize", "interact")
+    async def browser_resize(ns, width: int, height: int, session: str = "main"):
+        """Resize this session's page."""
+        return await devtools.resize(_sess(ns, session), width, height)
+
+    @tool("browser_emulate_media", "interact")
+    async def browser_emulate_media(ns, colorScheme: Optional[str] = None, reducedMotion: Optional[str] = None,
+                                    forcedColors: Optional[str] = None, contrast: Optional[str] = None,
+                                    media: Optional[str] = None, session: str = "main"):
+        """Emulate CSS media features (colorScheme light or dark, media screen or print, and so on). An omitted
+        one is unchanged; the string "null" clears it."""
+        return await devtools.emulate_media(_sess(ns, session), color_scheme=colorScheme,
+                                            reduced_motion=reducedMotion, forced_colors=forcedColors,
+                                            contrast=contrast, media=media)
+
+    @tool("browser_drag", "interact")
+    async def browser_drag(ns, startRef: str, endRef: str, startElement: Optional[str] = None,
+                           endElement: Optional[str] = None, session: str = "main"):
+        """Drag one element onto another."""
+        return await devtools.drag(_sess(ns, session), startRef, endRef)
+
+    @tool("browser_drop", "interact")
+    async def browser_drop(ns, ref: str, paths: Optional[List[str]] = None, data: Optional[Dict[str, str]] = None,
+                           element: Optional[str] = None, session: str = "main"):
+        """Drop files (from the upload directory only) or data by MIME type onto an element."""
+        return await devtools.drop(_sess(ns, session), ref, paths, data)
+
     # -- read ---------------------------------------------------------------------------------
     @tool("browser_read", "read", READ_ONLY)
     async def browser_read(ns, fit: bool = False, css_selector: Optional[str] = None,
@@ -332,6 +388,9 @@ def build_server(rt: Runtime, name: str = "austringer") -> MCPServer:
         pass it to the human. Driving pauses until they press Done."""
         s = _sess(ns, session)
         _no_open_web(s)
+        if getattr(s, "evaluated", False):
+            raise ToolFailure("page script has run in this session, so a person cannot type a login into it; "
+                              "close it and open a new one")
         if rt.handoff is None:
             raise ToolFailure("hand login is not configured")
         return await rt.handoff.request(s, reason=reason)

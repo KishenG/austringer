@@ -1,0 +1,41 @@
+# Austringer with its own Chromium. Setup steps: README.md in this directory.
+services:
+  browser:
+    # Starts one Chrome with a throwaway profile per session. Its port has no password, so it is never published:
+    # only the austringer container can reach it.
+    image: dgtlmoon/sockpuppetbrowser:0.0.5
+    restart: unless-stopped
+    environment:
+      CHROME_DISABLE_WEB_SECURITY: "false"    # the image turns Chrome's cross-site protection off by default
+      IGNORE_USER_DATA_DIR: "true"
+      MAX_CONCURRENT_CHROME_PROCESSES: "4"    # Austringer opens four sessions at most
+      SCREEN_WIDTH: "1920"
+      SCREEN_HEIGHT: "1024"
+    shm_size: 512m
+    mem_limit: 2g
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import socket; socket.create_connection(('127.0.0.1', 3000), 5)"]
+      interval: 10s
+      timeout: 6s
+      retries: 6
+
+  austringer:
+    build: ../..
+    restart: unless-stopped
+    depends_on:
+      browser:
+        condition: service_healthy
+    environment:
+      AUSTRINGER_POOL: ws://browser:3000
+      AUSTRINGER_AGENTS: /config/agents.yaml
+    ports:
+      - "127.0.0.1:8931:8080"                 # this machine only
+    volumes:
+      - ./agents.yaml:/config/agents.yaml:ro
+      - ../sites:/sites:ro                    # the example.com grant; point this at your own sites directory
+      - profiles:/profiles                    # stored logins: treat a copy of this volume as a password
+      - audit:/audit
+
+volumes:
+  profiles:
+  audit:

@@ -12,8 +12,19 @@ from typing import Optional
 from austringer import profiles
 
 
+# A Cloudflare interstitial: the whole page is the check, and nothing the person typed can be lost by reloading it.
+ON_CHECK = "() => typeof window._cf_chl_opt !== 'undefined' || document.title === 'Just a moment...'"
+
+
 class HandoffError(Exception):
     pass
+
+
+async def on_check(s) -> bool:
+    try:
+        return bool(await s.page.evaluate(ON_CHECK))
+    except Exception:
+        return False        # mid-navigation, or closed
 
 
 class Handoff:
@@ -37,10 +48,19 @@ class Handoff:
         expires = self.clock() + self.ttl
         self._tickets[token] = {"session": s, "site": site or s.site, "expires": expires}
         s.human_in_control = True
+        s.human_typed = True            # page script is refused in this session from now on (devtools.evaluate)
         s.human_until = time.monotonic() + self.ttl
         pol = getattr(s, "policy", None)
         if pol is not None:
             pol.open_login_window()     # the human's own form submits (the login) are allowed
+        # A bot check posts as it loads, and those posts were refused before the window opened: start it again.
+        check = await on_check(s)
+        self._tickets[token]["check"] = check
+        if check:
+            try:
+                await s.page.goto(s.page.url, wait_until="domcontentloaded")
+            except Exception:
+                pass                    # the person sees the page as it is and can still try
         self._record(event="handoff_requested", session=s.name, namespace=s.namespace, site=site or s.site,
                      reason=reason, outcome="needs_human")
         return {"status": "needs_human", "reason": reason, "view": f"{self.base_url}/v/{token}",
@@ -95,14 +115,19 @@ class Handoff:
         """The human is done: check the marker, store the state, give control back."""
         if not self.valid(token):
             raise HandoffError("this link is unknown, used or expired")
-        s = self._tickets[token]["session"]
+        t = self._tickets[token]
+        s = t["session"]
         marker = None
         if s.grant:
             marker = s.grant.get("logged_in") if isinstance(s.grant, dict) else getattr(s.grant, "logged_in", None)
-        ok = await profiles.is_logged_in(s, marker) if marker else False
+        if marker or not t.get("check"):
+            ok = await profiles.is_logged_in(s, marker) if marker else False
+            status = "logged_in" if ok else "not_logged_in"
+        else:                           # a public page behind a bot check has no signed-in marker to look for
+            ok = not await on_check(s)
+            status = "check_passed" if ok else "check_not_passed"
         if ok and s.site and s.identity:
             await profiles.save_state(s, s.site, s.identity, self.profiles_base)
         self._release(token)
-        self._record(event="handoff_completed", session=s.name, namespace=s.namespace, site=s.site,
-                     outcome="logged_in" if ok else "not_logged_in")
-        return {"status": "logged_in" if ok else "not_logged_in"}
+        self._record(event="handoff_completed", session=s.name, namespace=s.namespace, site=s.site, outcome=status)
+        return {"status": status}

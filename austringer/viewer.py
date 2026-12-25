@@ -16,10 +16,12 @@ link dies (Done, expiry, or the session closing) is told so and closed; each vie
 taps, scrolls and keys, never their content.
 """
 import asyncio
+import base64
 import html
 import json
 import logging
 import time
+from collections import deque
 from typing import Optional
 
 from aiohttp import WSMsgType, web
@@ -31,6 +33,7 @@ log = logging.getLogger("austringer.viewer")
 
 MIN_W, MAX_W, MIN_H, MAX_H = 320, 1280, 400, 2000
 WATCH_S = 1.0
+IN_FLIGHT = 2
 ENDED = "This session has ended. You can close this page."
 
 KEYS = {  # key -> (code, windowsVirtualKeyCode, text)
@@ -50,6 +53,7 @@ html,body{margin:0;height:100%;background:#111;color:#eee;font:16px system-ui;ov
 #done{background:#2e7d32;color:#fff}#kb{background:#444;color:#fff}
 #wrap{position:absolute;top:3rem;left:0;right:0;bottom:0;display:flex;justify-content:center;align-items:flex-start}
 #v{max-width:100%;max-height:100%;touch-action:none;background:#000;user-select:none}
+i.tap{position:fixed;width:28px;height:28px;margin:-14px;border-radius:50%;background:#4a90e2;opacity:.5;pointer-events:none}
 #k{position:fixed;left:-1000px;top:0;opacity:0}
 #end{display:none;position:absolute;top:3rem;left:0;right:0;bottom:0;background:#111e;padding:2rem;text-align:center}
 </style>
@@ -64,23 +68,38 @@ const finish = t => { ended = true; st.textContent = t; end.textContent = t; end
 const size = () => send({t: 'size', w: Math.round(wrap.clientWidth), h: Math.round(wrap.clientHeight)});
 ws.onopen = () => { st.textContent = 'connected'; size(); };
 ws.onclose = () => { if (!ended && !doneSent) finish('Disconnected. Reload to try again, or ask for a new link.'); };
-ws.onmessage = e => { const m = JSON.parse(e.data);
-  if (m.t === 'frame') { dev = {w: m.w, h: m.h}; v.src = 'data:image/jpeg;base64,' + m.data; }
+ws.binaryType = 'blob';
+let drawing = false, waiting = null;     // every picture is confirmed once, drawn or skipped, or the server would stall
+const show = b => { if (drawing) { if (waiting) send({t: 'ack'}); waiting = b; return; }
+  drawing = true; const u = URL.createObjectURL(b);
+  v.onload = v.onerror = () => { URL.revokeObjectURL(u); drawing = false; send({t: 'ack'}); if (waiting) { const n = waiting; waiting = null; show(n); } };
+  v.src = u; };
+ws.onmessage = e => { if (typeof e.data !== 'string') return show(e.data);
+  const m = JSON.parse(e.data);
+  if (m.t === 'dims') dev = {w: m.w, h: m.h};
   else if (m.t === 'end' && !doneSent) finish(m.text); };
 const send = o => ws.readyState === 1 && ws.send(JSON.stringify(o));
 window.addEventListener('resize', () => { clearTimeout(window._rs); window._rs = setTimeout(size, 300); });
+// Movement is sent once per drawn frame, and a tap shows a mark at once, before the page answers.
+let moved = null, queued = false;
+const flush = () => { queued = false; if (moved) { send(moved); moved = null; } };
+const later = o => { if (moved && moved.t === 'wheel' && o.t === 'wheel') { o.dx += moved.dx; o.dy += moved.dy; }
+  else if (moved && moved.t !== o.t) flush();
+  moved = o; if (!queued) { queued = true; requestAnimationFrame(flush); } };
+const mark = e => { const d = document.createElement('i'); d.className = 'tap'; d.style.left = e.clientX + 'px'; d.style.top = e.clientY + 'px';
+  document.body.append(d); setTimeout(() => d.remove(), 350); };
 const pos = e => { const r = v.getBoundingClientRect(); return {x: (e.clientX - r.left) * dev.w / r.width, y: (e.clientY - r.top) * dev.h / r.height}; };
 v.addEventListener('pointerdown', e => { v.setPointerCapture(e.pointerId); down = {...pos(e), cx: e.clientX, cy: e.clientY, moved: false, type: e.pointerType};
   if (e.pointerType !== 'touch') send({t: 'mouse', type: 'mousePressed', ...pos(e)}); });
-v.addEventListener('pointermove', e => { if (!down) { if (e.pointerType !== 'touch') send({t: 'mouse', type: 'mouseMoved', ...pos(e)}); return; }
+v.addEventListener('pointermove', e => { if (!down) { if (e.pointerType !== 'touch') later({t: 'mouse', type: 'mouseMoved', ...pos(e)}); return; }
   if (down.type === 'touch') { const dy = down.cy - e.clientY, dx = down.cx - e.clientX;
-    if (Math.abs(dy) + Math.abs(dx) > 8) { down.moved = true; const p = pos(e); send({t: 'wheel', x: p.x, y: p.y, dx: dx * dev.w / v.clientWidth, dy: dy * dev.h / v.clientHeight}); down.cx = e.clientX; down.cy = e.clientY; } }
-  else send({t: 'mouse', type: 'mouseMoved', ...pos(e)}); });
-v.addEventListener('pointerup', e => { if (!down) return;
-  if (down.type === 'touch') { if (!down.moved) { send({t: 'mouse', x: down.x, y: down.y, type: 'mousePressed'}); send({t: 'mouse', x: down.x, y: down.y, type: 'mouseReleased'}); k.focus(); } }
+    if (Math.abs(dy) + Math.abs(dx) > 8) { down.moved = true; const p = pos(e); later({t: 'wheel', x: p.x, y: p.y, dx: dx * dev.w / v.clientWidth, dy: dy * dev.h / v.clientHeight}); down.cx = e.clientX; down.cy = e.clientY; } }
+  else later({t: 'mouse', type: 'mouseMoved', ...pos(e)}); });
+v.addEventListener('pointerup', e => { if (!down) return; flush();
+  if (down.type === 'touch') { if (!down.moved) { mark(e); send({t: 'mouse', x: down.x, y: down.y, type: 'mousePressed'}); send({t: 'mouse', x: down.x, y: down.y, type: 'mouseReleased'}); k.focus(); } }
   else send({t: 'mouse', type: 'mouseReleased', ...pos(e)}); down = null; });
 v.addEventListener('contextmenu', e => e.preventDefault());
-v.addEventListener('wheel', e => { e.preventDefault(); const p = pos(e); send({t: 'wheel', x: p.x, y: p.y, dx: e.deltaX, dy: e.deltaY}); }, {passive: false});
+v.addEventListener('wheel', e => { e.preventDefault(); const p = pos(e); later({t: 'wheel', x: p.x, y: p.y, dx: e.deltaX, dy: e.deltaY}); }, {passive: false});
 k.addEventListener('input', e => { if (k.value) { send({t: 'text', text: k.value}); k.value = ''; } });
 k.addEventListener('keydown', e => { if (['Backspace','Tab','Enter','Escape','ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Delete','Home','End'].includes(e.key)) { e.preventDefault(); send({t: 'key', key: e.key}); } });
 document.addEventListener('keydown', e => { if (document.activeElement !== k) k.focus(); });
@@ -255,7 +274,7 @@ class Viewer:
         if (r := self._refused(request)) is not None:
             return r
         token = request.match_info["token"]
-        ws = web.WebSocketResponse(heartbeat=20)
+        ws = web.WebSocketResponse(heartbeat=20, compress=False)     # JPEG does not compress
         await ws.prepare(request)
         s = self.handoff.session_for(token)
         try:
@@ -265,19 +284,57 @@ class Viewer:
         if cdp is None:
             await self._end(ws, ENDED)
             return ws
-        busy = asyncio.Lock()
         counts = {"taps": 0, "scrolls": 0, "keys": 0, "text": 0, "dropped": 0}
         reason = "closed_by_viewer"
 
-        async def push(params):
-            async with busy:
+        # The phone confirms each picture it has drawn. At most IN_FLIGHT are on the way; while it is behind, a newer
+        # picture replaces the one waiting, so a slow link shows fewer pictures, never old ones.
+        latest, dims, unseen, ready = None, None, 0, asyncio.Event()
+
+        async def frame(params):
+            nonlocal latest
+            latest = params
+            ready.set()
+            try:
+                await cdp.send("Page.screencastFrameAck", {"sessionId": params["sessionId"]})
+            except Exception:
+                pass
+
+        async def push():
+            nonlocal latest, dims, unseen
+            while not ws.closed:
+                await ready.wait()
+                if latest is None or unseen >= IN_FLIGHT:
+                    ready.clear()
+                    continue
+                params, latest = latest, None
+                m = params["metadata"]
                 try:
-                    m = params["metadata"]
-                    await ws.send_str(json.dumps({"t": "frame", "data": params["data"],
-                                                  "w": m["deviceWidth"], "h": m["deviceHeight"]}))
-                    await cdp.send("Page.screencastFrameAck", {"sessionId": params["sessionId"]})
+                    if dims != (m["deviceWidth"], m["deviceHeight"]):
+                        dims = (m["deviceWidth"], m["deviceHeight"])
+                        await ws.send_str(json.dumps({"t": "dims", "w": dims[0], "h": dims[1]}))
+                    unseen += 1
+                    await ws.send_bytes(base64.b64decode(params["data"]))
                 except Exception:
-                    pass
+                    return
+
+        inputs, arrived = deque(), asyncio.Event()
+
+        async def act():
+            while True:
+                await arrived.wait()
+                if not inputs:
+                    arrived.clear()
+                    continue
+                m = inputs.popleft()
+                if not self.handoff.valid(token):
+                    return                      # Done or expired: the page is the agent's again
+                try:
+                    await self._input(cdp, m)
+                    self._count(counts, m)
+                except Exception:
+                    counts["dropped"] += 1
+                    log.debug("input message dropped")      # never log what was typed
 
         async def watch():
             # Done, expiry and a closed session all kill the link; the view says so rather than going blank.
@@ -291,9 +348,9 @@ class Viewer:
                     await self._end(ws, ENDED)
                     return
 
-        cdp.on("Page.screencastFrame", lambda p: asyncio.ensure_future(push(p)))
+        cdp.on("Page.screencastFrame", lambda p: asyncio.ensure_future(frame(p)))
         await cdp.send("Page.startScreencast", {"format": "jpeg", "quality": 60, "everyNthFrame": 1})
-        watcher = asyncio.ensure_future(watch())
+        tasks = [asyncio.ensure_future(c) for c in (watch(), push(), act())]
         started = time.monotonic()
         try:
             async for msg in ws:
@@ -304,15 +361,28 @@ class Viewer:
                     break
                 try:
                     m = json.loads(msg.data)
-                    await self._input(cdp, m)
-                    self._count(counts, m)
-                except Exception:
+                    kind = m.get("t")
+                except (ValueError, AttributeError):
                     counts["dropped"] += 1
-                    log.debug("input message dropped")      # never log what was typed
+                    continue
+                if kind == "ack":
+                    unseen = max(0, unseen - 1)
+                    ready.set()
+                    continue
+                if kind == "wheel" and inputs and inputs[-1].get("t") == "wheel":
+                    try:                        # the page is behind: one longer scroll
+                        m["dx"], m["dy"] = (float(m.get(k, 0)) + float(inputs[-1].get(k, 0)) for k in ("dx", "dy"))
+                    except (TypeError, ValueError):
+                        counts["dropped"] += 1
+                        continue
+                    inputs.pop()
+                inputs.append(m)
+                arrived.set()
             if not self.handoff.valid(token):
                 reason = "link_ended"
         finally:
-            watcher.cancel()
+            for task in tasks:
+                task.cancel()
             try:
                 await cdp.send("Page.stopScreencast")
                 await cdp.send("Emulation.clearDeviceMetricsOverride")

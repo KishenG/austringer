@@ -113,6 +113,8 @@ Tokens are random; expired or unknown links return 404.
 
 Sources: `austringer/approval.py` (`_authorised`), `viewer.py`, `handoff.py`, `cookies.py`, `addsite.py`, `cli.py` (`_serve`).
 
+**How the live view keeps up.** The page runs on the server and the phone gets pictures of it. The phone confirms each picture; while it is behind, a newer picture replaces the one waiting, so a slow link shows fewer pictures and not old ones. Scrolling is combined the same way. What is left is the link's own delay and how busy the browser's host is.
+
 ## Docker image
 
 The `Dockerfile` builds `python:3.12-slim`, adds `libatomic1` (Playwright's node driver needs it) and runs as user `austringer` (uid 1000). It installs no browser: set `AUSTRINGER_POOL`.
@@ -128,11 +130,17 @@ The `Dockerfile` builds `python:3.12-slim`, adds `libatomic1` (Playwright's node
 
 Sources: `Dockerfile`, `austringer/cli.py`.
 
+[examples/compose](../examples/compose/README.md) runs this image beside a Chromium.
+
 ## Shared Chromium pool (`--pool`)
 
 `--pool` takes a CDP URL. Austringer starts one crawler per session, connects with Crawl4AI's `browser_mode="custom"` and `create_isolated_context=True`, so each session has its own browser context, and sets `cdp_cleanup_on_close=True` so the connection is released when a session ends. A grant with `browser: headful` appends `headful=true` to the URL as a query option.
 
 The tests attach to a throwaway local Chromium started with `--remote-debugging-port` and address it as `http://127.0.0.1:<port>`; `PATCHES.md` measured memory against one shared Chromium over CDP (Chromium 1243). A code comment names `sockpuppetbrowser` as the pool that implements `?headful=true` and starts one Chrome per connection. Any other pool tested: not established.
+
+If you run `sockpuppetbrowser` yourself, set `CHROME_DISABLE_WEB_SECURITY=false`: version 0.0.5 turns Chrome's cross-origin protection off unless told otherwise.
+
+Either way, Crawl4AI's defaults report `navigator.webdriver` as false and send a fixed Chrome user agent, which may differ from the Chromium that is running.
 
 Without `--pool`, `LaunchSource` launches a dedicated Chromium per session.
 

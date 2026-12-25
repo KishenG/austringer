@@ -7,3 +7,4 @@ dist/
 node_modules/
 profiles/
 /tmp/
+examples/compose/agents.yaml

@@ -14,6 +14,7 @@ It is a second line of defence, not a sandbox.
 | An agent reaching private networks through the browser | Loopback, private, link-local and `100.64.0.0/10` addresses are refused, including every redirect hop |
 | An agent seeing a credential | The agent names a vault item; the broker fills the form; output and saved routines are scrubbed of known secrets |
 | One agent reading another's session | One browser context and crawler per session, caps per agent |
+| Page script reading a password | `browser_evaluate` never runs on a grant with a credential, and script and a hand login are never allowed in the same session |
 | Writing to a site | Read mode passes GET only, plus the endpoints a grant names |
 
 | Not protected | Why |
@@ -27,4 +28,4 @@ The approval, live-view and cookie-paste pages trust the `Tailscale-User-Login` 
 
 ## Supported versions
 
-Only the latest commit on `main` until a first release is tagged.
+The latest release, and the latest commit on `main`.

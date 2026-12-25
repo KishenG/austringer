@@ -9,7 +9,7 @@ Austringer gives an agent the verbs of Playwright MCP (navigate, snapshot, click
 [![licence](https://img.shields.io/badge/licence-Apache--2.0-blue)](LICENSE)
 ![python](https://img.shields.io/badge/python-3.10%2B-blue)
 
-Status: pre-release 0.1. No PyPI release has been made yet; install from a checkout. It is used by its author against real sites, the interface may still change, and [CHANGELOG.md](CHANGELOG.md) records every change.
+Status: 0.1, the first release. Run it with [Docker Compose](examples/compose/README.md), Chromium included, or install it from a checkout; it is not on PyPI. The maintainer uses it against real sites. The interface may still change before 1.0, and [CHANGELOG.md](CHANGELOG.md) records every change.
 
 ![An illustration of the flow: the agent opens a session, the broker signs in, a two-factor page is handed to a person on their phone, then the agent clicks through and reads the results as markdown](docs/img/austringer-flow.gif)
 
@@ -75,6 +75,8 @@ Everything in the figures is an Austringer feature; none of it needs a particula
 |---|---|
 | Session | `browser_session_open`, `browser_session_status`, `browser_session_close` |
 | Drive | `browser_navigate`, `browser_navigate_back`, `browser_snapshot`, `browser_find`, `browser_click`, `browser_hover`, `browser_type`, `browser_fill_form`, `browser_select_option`, `browser_press_key`, `browser_wait_for`, `browser_handle_dialog`, `browser_file_upload`, `browser_tabs`, `browser_take_screenshot` |
+| Page tools | `browser_resize`, `browser_emulate_media`, `browser_drag`, `browser_drop`, `browser_network_requests` (secret-looking values in addresses are removed) |
+| Page tools a grant must allow | `browser_evaluate`, `browser_console_messages`, `browser_network_request` ([docs/sites.md](docs/sites.md#script-console-and-request-detail)) |
 | Read | `browser_read`, `browser_read_pdf` |
 | Log in | `browser_login` (credentials by reference, approved by a person), `browser_request_human` (hand login for two-factor and captcha pages), `browser_request_session` (paste a session cookie from your own browser, for sites that refuse a driven sign-in) |
 | Sites | `browser_site_request` (add a site from a link; the owner allows it on a one-time page) |
@@ -83,12 +85,16 @@ Everything in the figures is an Austringer feature; none of it needs a particula
 ## What it will not do
 
 - Solve captchas or get past a bot check. It hands the page to a person instead.
-- Disguise its browser: no stealth plugins, user-agent or fingerprint changes. A grant may ask for a visible browser (`browser: headful`), which the shared pool runs unmodified on a virtual screen.
 - Open any site that has no grant. The shipped `sites/` directory is empty, and a site is enabled only by a `site.yaml` and a `TERMS.md` that records the portal's terms and the owner's decision. An owner who wants agents to read public pages in general adds one `open_web: true` grant: read only, no login, nothing stored, and still never an internal address ([docs/sites.md](docs/sites.md#reading-the-open-web)).
 - Write to a site in read mode: only GET requests pass, plus the search endpoints a grant names.
-- Run arbitrary JavaScript or return a credential in any output.
+- Run page JavaScript on a site with a stored credential, or on any site whose grant does not allow it.
+- Return a password to the agent.
+
+It does not announce that it is automated. Crawl4AI's defaults tell a site that the browser is not automated (`navigator.webdriver` is false) and send a fixed Chrome user agent, which may name a different version from the Chromium that is running. Austringer keeps those defaults and adds no stealth plugin of its own. If a site's terms ask automated visitors to identify themselves, this does not do it.
 
 ## Quickstart
+
+With Docker, use the [Compose example](examples/compose/README.md): it starts Austringer and a Chromium together. Without Docker:
 
 ```sh
 git clone https://github.com/KishenG/austringer && cd austringer
@@ -114,7 +120,7 @@ austringer --http 127.0.0.1:8931 --agents agents.yaml   # streamable HTTP at /mc
 austringer --pool ws://browser-pool:3000 --stdio        # attach to a shared Chromium over CDP
 ```
 
-With Docker: `docker build -t austringer .`, then run it with `-e AUSTRINGER_AGENTS=/config/agents.yaml`, your `agents.yaml` mounted at `/config`, a volume on `/profiles` and your grants on `/sites`. The image's default command listens on port 8080 and exits with an error if no agents file is given. It contains no browser; point `--pool` (or `AUSTRINGER_POOL`) at a Chromium that accepts CDP connections.
+With Docker: `docker build -t austringer .`, then run it with `-e AUSTRINGER_AGENTS=/config/agents.yaml`, your `agents.yaml` mounted at `/config`, a volume on `/profiles` and your grants on `/sites`. The image's default command listens on port 8080 and exits with an error if no agents file is given. It contains no browser: the [Compose example](examples/compose/README.md) adds one, or point `--pool` (or `AUSTRINGER_POOL`) at a Chromium that accepts CDP connections.
 
 `agents.yaml` lists `token_sha256` and `namespace` for each agent. A listening server with no tokens is refused.
 
@@ -155,7 +161,8 @@ python3 tests/test_read.py            # one file, with CHROME set to a Chromium 
 | Isolation | One crawler and one browser context per agent session; session caps and idle expiry per agent |
 | Credential broker | The agent names a vault item; the broker fills the form and returns only `logged_in` or `needs_human`; a vault login needs a person's approval first |
 | Output scrubbing | Known secrets and typed passwords are removed from output and from saved routines |
-| Hand login | One-time viewer link per session; keystrokes are never logged |
+| Hand login | One-time viewer link per session; keystrokes are never logged; never in the same session as page script |
+| Page script | Needs `allow_evaluate` in the grant or an `open_web` grant, and a grant with a credential cannot have it. Its requests pass the same policy |
 | Add a site | One-time link per request, approver only. The learning load starts with the link's own origin, adds only same-site origins (same registrable domain) for a few rounds, and never loads a third party; third-party origins are listed unticked. Only origins from the draft can be allowed. Writes `site.yaml` (read mode) and `TERMS.md`; an existing site is never replaced |
 | Session paste | One-time link per request; the grant's `session_cookies` name each cookie and its domain, which must cover a grant origin; the value goes to the site's state file (0600) and never to the agent, log or audit |
 | Audit | One log line per tool call, with no page text |
