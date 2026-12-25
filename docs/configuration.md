@@ -154,7 +154,7 @@ Sources: `austringer/audit.py`, `austringer/server.py`, and the modules that cal
 
 | Setting | Default |
 |---|---|
-| Sessions in total | 3 |
+| Sessions in total | 4 |
 | Sessions per namespace | 2 |
 | Idle expiry | 600 s |
 | Hard expiry (from creation) | 1800 s |

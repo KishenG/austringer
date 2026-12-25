@@ -15,4 +15,4 @@ Every use of a private or undocumented upstream attribute is listed here. `tests
 | 2 | 1411 MiB |
 | 3 | 1643 MiB |
 
-About 240 MiB per extra session. Defaults: 3 sessions in total, 2 per agent, idle expiry 10 minutes, hard expiry 30 minutes, refuse a new session when container memory is above 80 percent of its limit. The Chromium baseline is the larger cost: on an 8 GB host that is already swapping, an existing pool Chromium (not a second one) is the right place to attach.
+About 240 MiB per extra session. Defaults: 4 sessions in total, 2 per agent, idle expiry 10 minutes, hard expiry 30 minutes, refuse a new session when container memory is above 80 percent of its limit. The Chromium baseline is the larger cost: on an 8 GB host that is already swapping, an existing pool Chromium (not a second one) is the right place to attach.

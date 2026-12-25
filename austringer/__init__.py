@@ -5,7 +5,7 @@ import os
 # stdio MCP transport. Set before anything imports it.
 os.environ.setdefault("CRAWL4AI_NO_CLOUD_NOTICE", "1")
 
-__version__ = "0.1.0.dev0"
+__version__ = "0.1.0"
 
 ATTRIBUTION = (
     "This product includes software developed by UncleCode (https://x.com/unclecode) "
