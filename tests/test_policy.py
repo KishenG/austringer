@@ -32,6 +32,14 @@ cases = [
 ]
 for name, got, want in cases:
     check(name, got is want, got)
+c = Policy(origins=["https://portal-a.example", "https://challenges.cloudflare.com"])
+check("P10i a listed bot check brings the names under its host",
+      c.decide("GET", "https://x1.challenges.cloudflare.com/i").allow
+      and not c.decide("GET", "http://x1.challenges.cloudflare.com/i").allow
+      and not c.decide("GET", "https://challenges.cloudflare.com.evil.example/").allow
+      and not c.decide("POST", "https://x1.challenges.cloudflare.com/i").allow)
+check("P10j and no grant without the check has them",
+      not p.decide("GET", "https://x1.challenges.cloudflare.com/i").allow)
 check("P10g a listed origin that is a private address is still refused",
       Policy(origins=["http://10.0.0.5"]).decide("GET", "http://10.0.0.5/").allow is False)
 try:
