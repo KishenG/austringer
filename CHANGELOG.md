@@ -21,6 +21,7 @@ First release. Drive tools matching Playwright MCP, page-to-markdown reading in 
 ### Changed
 - The live view sends raw pictures and only the newest one, and combines scrolling, so it no longer falls behind on a slow link (`tests/test_viewer_flow.py`).
 - Crawl4AI 0.9.7, Playwright 1.66.1, `mcp` 2.4.1; tool parity checked against Playwright MCP 0.0.88.
+- Python 3.11 is the minimum: `mcp` 2.4 needs it, and Python 3.10 reached end of life in October 2026.
 
 ### Fixed
 - A bot check in the live view: it is loaded again when a person takes over, a pass is recognised and stored, and the add-a-site page saves its address where its frame may load (`tests/test_bot_check.py`).

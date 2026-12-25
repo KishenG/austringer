@@ -7,7 +7,7 @@ Austringer gives an agent the verbs of Playwright MCP (navigate, snapshot, click
 [![test](https://github.com/KishenG/austringer/actions/workflows/test.yml/badge.svg)](https://github.com/KishenG/austringer/actions/workflows/test.yml)
 [![canary](https://github.com/KishenG/austringer/actions/workflows/canary.yml/badge.svg)](https://github.com/KishenG/austringer/actions/workflows/canary.yml)
 [![licence](https://img.shields.io/badge/licence-Apache--2.0-blue)](LICENSE)
-![python](https://img.shields.io/badge/python-3.10%2B-blue)
+![python](https://img.shields.io/badge/python-3.11%2B-blue)
 
 Status: 0.1, the first release. Run it with [Docker Compose](examples/compose/README.md), Chromium included, or install it from a checkout; it is not on PyPI. The maintainer uses it against real sites. The interface may still change before 1.0, and [CHANGELOG.md](CHANGELOG.md) records every change.
 
@@ -98,7 +98,7 @@ With Docker, use the [Compose example](examples/compose/README.md): it starts Au
 
 ```sh
 git clone https://github.com/KishenG/austringer && cd austringer
-pip install -e .                       # Python 3.10 or later
+pip install -e .                       # Python 3.11 or later
 python -m playwright install chromium  # or point it at a pool with --pool
 mkdir -p sites && cp -r examples/sites/example sites/   # a grant for example.com (see docs/sites.md)
 ```
@@ -114,7 +114,7 @@ Ask the agent to open a session for `example`, navigate to `https://example.com/
 ## Install and run
 
 ```sh
-pip install -e .                      # from a checkout; Python 3.10 or later
+pip install -e .                      # from a checkout; Python 3.11 or later
 austringer --stdio                       # MCP on stdin and stdout
 austringer --http 127.0.0.1:8931 --agents agents.yaml   # streamable HTTP at /mcp, bearer tokens required
 austringer --pool ws://browser-pool:3000 --stdio        # attach to a shared Chromium over CDP
