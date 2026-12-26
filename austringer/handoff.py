@@ -5,15 +5,22 @@ The tool does not solve captchas and does not try to (non-goal). While a human h
 driver raises HumanInControl; the viewer relays the human's keystrokes and never logs them.
 """
 import asyncio
+import logging
+import re
 import secrets
 import time
 from typing import Optional
 
 from austringer import profiles
 
+log = logging.getLogger("austringer.handoff")
+
 
 # A Cloudflare interstitial: the whole page is the check, and nothing the person typed can be lost by reloading it.
 ON_CHECK = "() => typeof window._cf_chl_opt !== 'undefined' || document.title === 'Just a moment...'"
+
+
+CHECK_COOKIES = re.compile(r"^(__cf|_cf|cf_)")
 
 
 class HandoffError(Exception):
@@ -35,6 +42,7 @@ class Handoff:
         self.audit = audit
         self.clock = clock
         self.profiles_base = profiles_base
+        self._tasks = set()
         self._tickets = {}      # token -> {"session", "site", "expires"}
         self._ended = {}        # token -> asyncio.Event, set when the link dies, so an open view hears at once
 
@@ -56,7 +64,15 @@ class Handoff:
         # A bot check posts as it loads, and those posts were refused before the window opened: start it again.
         check = await on_check(s)
         self._tickets[token]["check"] = check
-        if check:
+        if s.window is not None:
+            try:
+                await self._let_go(s, check)
+            except BaseException:
+                self._release(token)
+                raise
+            t = self._tickets[token]
+            t["timer"] = asyncio.get_running_loop().call_later(self.ttl + 1, self.valid, token)    # nobody pressed Done
+        elif check:
             try:
                 await s.page.goto(s.page.url, wait_until="domcontentloaded")
             except Exception:
@@ -65,6 +81,24 @@ class Handoff:
                      reason=reason, outcome="needs_human")
         return {"status": "needs_human", "reason": reason, "view": f"{self.base_url}/v/{token}",
                 "token": token, "expires_in_s": int(self.ttl)}
+
+    @staticmethod
+    async def _let_go(s, check: bool):
+        """Leave the person a plain window. A bot check starts from nothing: a new tab, and none of the cookies the
+        check set while we were attached. Any other page stays as it is, with what the agent filled in."""
+        url = s.page.url
+        if check:
+            await s.context.clear_cookies(name=CHECK_COOKIES)
+        await s.detach()
+        if check:
+            await s.window.show(url)
+
+    @staticmethod
+    async def _take_back(s):
+        try:
+            await s.attach()
+        except Exception as e:
+            log.warning("could not reconnect to the window: %s", type(e).__name__)
 
     def valid(self, token) -> bool:
         t = self._tickets.get(token)
@@ -92,6 +126,12 @@ class Handoff:
         t = self._tickets.pop(token, None)
         if t is not None:
             sess = t["session"]
+            if t.get("timer") is not None:
+                t["timer"].cancel()
+            if sess.window is not None and sess.crawler is None and not sess.closed:
+                task = asyncio.ensure_future(self._take_back(sess))
+                self._tasks.add(task)
+                task.add_done_callback(self._tasks.discard)
             sess.human_in_control = False
             sess.human_until = None
             pol = getattr(sess, "policy", None)
@@ -117,6 +157,8 @@ class Handoff:
             raise HandoffError("this link is unknown, used or expired")
         t = self._tickets[token]
         s = t["session"]
+        if s.window is not None:
+            await s.attach()
         marker = None
         if s.grant:
             marker = s.grant.get("logged_in") if isinstance(s.grant, dict) else getattr(s.grant, "logged_in", None)

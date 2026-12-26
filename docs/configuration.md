@@ -15,6 +15,7 @@ With neither `--stdio` nor `--http` the command prints help and exits 2.
 | `--agents FILE` | `$AUSTRINGER_AGENTS` | `agents.yaml` (below). |
 | `--audit FILE` | `$AUSTRINGER_AUDIT` | Append one JSON line per tool call to this file. |
 | `--pool CDP_URL` | `$AUSTRINGER_POOL` | Attach to a shared Chromium over CDP. Without it Austringer launches its own Chromium per session. |
+| `--window URL` | `$AUSTRINGER_WINDOW` | Address of the window service, for grants with `browser: window` (below). |
 
 Sources: `austringer/cli.py` (`build_parser`, `main`).
 
@@ -26,6 +27,7 @@ Sources: `austringer/cli.py` (`build_parser`, `main`).
 | `AUSTRINGER_AGENTS` | none | Default for `--agents`. | `cli.py` |
 | `AUSTRINGER_AUDIT` | none | Default for `--audit`. The image sets `/audit/audit.jsonl`. | `cli.py`, `Dockerfile` |
 | `AUSTRINGER_POOL` | none | Default for `--pool`. | `cli.py` |
+| `AUSTRINGER_WINDOW` | none | Default for `--window`. | `cli.py` |
 | `AUSTRINGER_PROFILES` | `./profiles` (current directory) | Where logged-in state is stored. The image sets `/profiles`. | `profiles.py`, `Dockerfile` |
 | `AUSTRINGER_CRED_COMMAND` | none | Credential command, split with `shlex.split`. Setting it turns on the broker, the approval page, the live view, the cookie-paste page and the add-a-site page. | `cli.py` |
 | `AUSTRINGER_CRED_TIMEOUT` | `30` | Seconds the credential command may run. Must be a number above 0, otherwise the server refuses to start. | `cli.py` |
@@ -145,6 +147,29 @@ Either way, Crawl4AI's defaults report `navigator.webdriver` as false and send a
 Without `--pool`, `LaunchSource` launches a dedicated Chromium per session.
 
 Sources: `austringer/registry.py` (`PoolSource`, `LaunchSource`), `tests/chrome.py`, `tests/test_headful.py`, `PATCHES.md`.
+
+## Window service (`--window`)
+
+`window/` is a second, small service for sites with a bot check. It starts Chrome on a screen of its own and keeps it open when Austringer disconnects, which a pool does not. While a person has the window, nothing is attached to the browser: they see the screen itself, drawn by noVNC behind the same one-time link, and their taps are ordinary mouse input. On a phone the window takes the phone's shape.
+
+```sh
+docker build -t austringer-window window
+docker run -d --name austringer-window --network <austringer's network> --cap-add SYS_ADMIN --shm-size 512m -m 1536m austringer-window
+# then start Austringer with --window http://austringer-window:3000
+```
+
+It has no password. Publish no port: only Austringer may reach it. `SYS_ADMIN` is for Chrome's own sandbox; without that capability set `WINDOW_CHROME_ARGS=--no-sandbox`, and the container is the only boundary.
+
+| Name | Default | Effect |
+|---|---|---|
+| `WINDOW_MAX` | `2` | Windows open at once. One more is refused. |
+| `WINDOW_IDLE_SECONDS` | `900` | A window with nothing connected ends after this. |
+| `WINDOW_CHROME_ARGS` | none | Extra Chrome switches, split on spaces. |
+| `WINDOW_BIND`, `WINDOW_PORT` | `0.0.0.0`, `3000` | Where it listens. |
+
+**What holds while a person has the window.** Austringer's request rules need a connection to the browser, so they are off until the person is done. Chrome can then resolve only the hosts in the grant (`--host-resolver-rules`), and the names under `challenges.cloudflare.com` when the check is listed. The person can post forms on those sites, as in any hand login. The address denylist is not applied, so a granted name that points into your network would load. Service workers registered meanwhile are removed before the agent continues.
+
+Sources: `window/windowd.py`, `austringer/window.py`, `austringer/registry.py` (`Session.attach`, `Session.detach`), `austringer/viewer.py` (`WINDOW_PAGE`), `tests/test_window.py`.
 
 ## Audit log
 

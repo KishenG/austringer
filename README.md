@@ -84,7 +84,7 @@ Everything in the figures is an Austringer feature; none of it needs a particula
 
 ## What it will not do
 
-- Solve captchas or get past a bot check. It hands the page to a person instead.
+- Solve captchas or get past a bot check by itself. It hands the page to a person instead; for a Cloudflare check, [in a plain browser window](docs/sites.md#sites-with-a-bot-check) that it lets go of while they have it.
 - Open any site that has no grant. The shipped `sites/` directory is empty, and a site is enabled only by a `site.yaml` and a `TERMS.md` that records the portal's terms and the owner's decision. An owner who wants agents to read public pages in general adds one `open_web: true` grant: read only, no login, nothing stored, and still never an internal address ([docs/sites.md](docs/sites.md#reading-the-open-web)).
 - Write to a site in read mode: only GET requests pass, plus the search endpoints a grant names.
 - Run page JavaScript on a site with a stored credential, or on any site whose grant does not allow it.

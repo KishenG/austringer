@@ -119,7 +119,8 @@ class SiteDrafts:
     """One-time links to the approver's add-a-site page."""
 
     def __init__(self, base_url: str, sites_dir: Optional[str], ttl_seconds: float = DRAFT_TTL, audit=None,
-                 clock=time.monotonic):
+                 clock=time.monotonic, window: bool = False):
+        self.window = window            # a window service is configured: a site with a bot check uses it
         self.base_url = base_url.rstrip("/")
         self.sites_dir = sites_dir
         self.ttl = ttl_seconds
@@ -182,6 +183,8 @@ class SiteDrafts:
         if subresources:
             grant["subresource_origins"] = subresources
         grant["mode"] = "read"
+        if self.window and policy.CHECK_ORIGINS & set(origins):
+            grant["browser"] = "window"
         if marker:
             grant["logged_in"] = {"text": marker}
         self._tickets.pop(token, None)

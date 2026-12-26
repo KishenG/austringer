@@ -20,7 +20,7 @@ The file must be a mapping. Unknown keys are ignored by `parse_grant`. The folde
 | `identity` | string | `default` | Names the stored login: state lives at `<profiles>/<site>/<identity>/state.json`, and one session may hold a (site, identity) at a time. Letters, digits, `.`, `-`, `_` only (checked when state is read or written). |
 | `open_web` | `true` or absent | absent | Reads any public address with no `origins` list, read only (GET, HEAD, OPTIONS), with no login, no stored profile and no cookie paste. The address denylist applies as for any grant. It may not carry `origins`, `subresource_origins`, `allow_post`, `credential`, `login`, `code_from`, `session_cookies`, `logged_in` or `browser`: `an open_web grant may not carry ...`. Any other value: `open_web is true or absent`. See [Reading the open web](#reading-the-open-web). |
 | `min_interval_seconds` | number | `0` | Minimum seconds between navigations in a session; the driver sleeps for the rest. Converted with `float()`; a non-number raises a plain `ValueError`. Negative values are not rejected and act as no delay. |
-| `browser` | string | `headless` | `headless` or `headful`, else `browser is headless or headful`. `headful` asks a pool for a visible browser (see configuration.md). |
+| `browser` | string | `headless` | `headless`, `headful` or `window`, else `browser is headless, headful or window`. `headful` asks a pool for a visible browser. `window` uses the window service, for sites with a bot check (both in configuration.md). |
 | `allow_evaluate` | `true` or `false` | `false` | Lets agents run JavaScript on the site's pages with `browser_evaluate`. Refused beside `credential`: `a grant with a credential cannot allow_evaluate: page script could read the password`. |
 | `allow_console` | `true` or `false` | `false` | Lets agents read the site's console with `browser_console_messages`. Pages sometimes log tokens. |
 | `session_cookies` | list of `{name, domain}` | `[]` | Cookies a human may paste with `browser_request_session`. Not a list: `session_cookies is a list of {name, domain}`. Each needs `name` and `domain`: `each session cookie needs a name and a domain`. The domain (leading dot ignored) must equal, or be a parent of, the host of at least one entry in `origins`, else `session cookie 'x': domain 'd' covers none of the grant's origins`. |
@@ -75,17 +75,29 @@ Sources: `austringer/devtools.py`, `tests/test_devtools.py`.
 
 ## Sites with a bot check
 
-Some sites show a Cloudflare check before the page. Austringer does not solve it; a person can try to pass it in the live view:
+Some sites show a Cloudflare check before the page. Austringer does not solve it. A person passes it, and the agent carries on in the same browser:
 
-- The grant needs `https://challenges.cloudflare.com` under `origins`, not `subresource_origins`. The add-a-site page puts it there when you tick it.
-- `browser_request_human` loads the check again when the person takes over, because its first attempt is refused in read mode.
-- When the check has gone, the hand-over ends as `check_passed` and the pass is stored for the next session. How long it lasts is the site's choice.
+```yaml
+site: jobs
+origins:
+  - https://jobs.example
+  - https://challenges.cloudflare.com   # under origins, not subresource_origins
+mode: read
+browser: window                         # needs the window service, see configuration.md
+```
 
-With that origin listed, the browser sends its own requests instead of Austringer fetching for it, and names under `challenges.cloudflare.com` are allowed with it. Redirects are still checked at every hop (`tests/test_browser_fetch.py`).
+1. The agent meets the check and calls `browser_request_human`.
+2. Austringer disconnects from the browser, clears the cookies the check has set so far and opens the page in a new tab. The person gets a link to that window.
+3. They pass the check, wait for the page and press Done.
+4. Austringer connects again. If the check has gone, the hand-over ends as `check_passed` and the pass is stored for the next session. How long it lasts is the site's choice.
 
-This is tested against a stand-in page. A person's try at a real Cloudflare check on 25 December 2026, before this change, did not pass, and Cloudflare may still refuse the browser.
+The add-a-site page writes this grant when you tick the check and a window service is configured.
 
-Sources: `austringer/handoff.py`, `austringer/addsite.py`, `tests/test_bot_check.py`.
+**What was tried.** On 25 and 26 December 2026 a person tried a real Cloudflare check three times with Austringer connected to the browser, and it refused each time. In a plain Chrome window with nothing connected, the first try passed, and connecting afterwards did not bring the check back. That was one site, and which difference mattered is not established. Cloudflare says it does [not support automated browsers](https://developers.cloudflare.com/cloudflare-challenges/reference/supported-browsers/) for its checks, so it may refuse at any time. Check that the site's terms allow your use: passing the check does not change them.
+
+Without `browser: window` the check is loaded again when a person takes over, the browser sends its own requests instead of Austringer fetching for it, and names under `challenges.cloudflare.com` are allowed with it. Redirects are still checked at every hop (`tests/test_browser_fetch.py`).
+
+Sources: `austringer/handoff.py`, `austringer/window.py`, `austringer/addsite.py`, `tests/test_window.py`, `tests/test_bot_check.py`.
 
 ## Address denylist and redirects
 

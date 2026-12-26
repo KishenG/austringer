@@ -16,6 +16,7 @@ if [ -n "${CANARY_UPGRADE:-}" ]; then
 fi
 if [ -z "${CHROME:-}" ]; then
   "$venv/bin/python" -m playwright install --with-deps chromium >/dev/null
+  sudo apt-get install -y -q --no-install-recommends novnc openbox tigervnc-standalone-server >/dev/null   # test_window.py
   CHROME="$("$venv/bin/python" - <<'PY'
 from playwright.sync_api import sync_playwright
 with sync_playwright() as p:

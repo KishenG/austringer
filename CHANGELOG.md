@@ -18,6 +18,8 @@ First release. Drive tools matching Playwright MCP, page-to-markdown reading in 
 - Weekly digest workflow (`.github/workflows/digest.yml`, `scripts/weekly_digest.py`): one issue for the owner when someone else was active that week, nothing on a quiet week (`tests/test_weekly_digest.py`).
 - Four sessions at once by default (2 per agent), and a test's browser closes with the test.
 
+- `browser: window` and the window service (`window/`): on a site with a bot check, Austringer disconnects from the browser while a person passes the check, then connects again (`tests/test_window.py`).
+
 ### Changed
 - The live view sends raw pictures and only the newest one, and combines scrolling, so it no longer falls behind on a slow link (`tests/test_viewer_flow.py`).
 - Crawl4AI 0.9.7, Playwright 1.66.1, `mcp` 2.4.1; tool parity checked against Playwright MCP 0.0.88.

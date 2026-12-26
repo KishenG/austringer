@@ -14,6 +14,9 @@ on the view's CDP session), so a site lays itself out for the screen it is shown
 when that session detaches, and the view clears it first, so the agent gets its own viewport back. A view whose
 link dies (Done, expiry, or the session closing) is told so and closed; each view leaves one audit row counting
 taps, scrolls and keys, never their content.
+
+A session in a plain window (`browser: window`) is shown another way, because nothing may be attached to its
+browser: noVNC draws the window's screen, relayed from the window service behind the same one-time token.
 """
 import asyncio
 import base64
@@ -24,7 +27,7 @@ import time
 from collections import deque
 from typing import Optional
 
-from aiohttp import WSMsgType, web
+from aiohttp import ClientError, ClientSession, WSMsgType, web
 
 from austringer.approval import Approvals, _authorised, add_routes as add_approval_routes
 from austringer.handoff import Handoff, HandoffError
@@ -107,6 +110,38 @@ document.getElementById('kb').onclick = () => k.focus();
 document.getElementById('done').onclick = async () => { doneSent = true; st.textContent = 'finishing'; const r = await fetch(path + '/done', {method: 'POST'}); finish(await r.text()); };
 </script>"""
 
+# The phone lays this page out 520 wide, because Chrome's window is no narrower than 500; noVNC then sizes the screen to it.
+WINDOW_PAGE = """<!doctype html><meta charset=utf-8>
+<meta name=viewport content="width=520,maximum-scale=1,user-scalable=no">
+<meta name=referrer content=no-referrer><title>Austringer live view</title>
+<style>
+html,body{margin:0;height:100%;background:#111;color:#eee;font:20px system-ui;overflow:hidden}
+#bar{display:flex;gap:.5rem;align-items:center;padding:.4rem .6rem;height:3rem;box-sizing:border-box;background:#222}
+#bar span{flex:1;opacity:.8;white-space:nowrap;overflow:hidden}button{font:inherit;padding:.4rem .9rem;border:0;border-radius:6px}
+#done{background:#2e7d32;color:#fff}#kb{background:#444;color:#fff}
+#screen{position:absolute;top:3rem;left:0;right:0;bottom:0}
+#k{position:fixed;left:-1000px;top:0;opacity:0}
+#end{display:none;position:absolute;top:3rem;left:0;right:0;bottom:0;background:#111e;padding:2rem;text-align:center}
+</style>
+<div id=bar><span id=st>connecting</span><button id=kb>Keyboard</button><button id=done>Done</button></div>
+<div id=screen></div><div id=end></div><input id=k autocomplete=off autocapitalize=off autocorrect=off spellcheck=false>
+<script type=module>
+const path = location.pathname, $ = id => document.getElementById(id), st = $('st'), k = $('k'), end = $('end');
+let ended = false, doneSent = false;
+const finish = t => { ended = true; st.textContent = t; end.textContent = t; end.style.display = 'block'; };
+const {default: RFB} = await import(path + '/novnc/core/rfb.js');
+const rfb = new RFB($('screen'), (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + path + '/screen');
+rfb.resizeSession = true; rfb.scaleViewport = true; rfb.showDotCursor = true;
+rfb.addEventListener('connect', () => { st.textContent = 'two fingers scroll'; });
+rfb.addEventListener('disconnect', () => { if (!ended && !doneSent) finish('Disconnected. Reload to try again, or ask for a new link.'); });
+const KEYS = {Backspace: 0xff08, Tab: 0xff09, Enter: 0xff0d, Escape: 0xff1b, ArrowLeft: 0xff51, ArrowUp: 0xff52,
+  ArrowRight: 0xff53, ArrowDown: 0xff54, Delete: 0xffff, Home: 0xff50, End: 0xff57};
+k.addEventListener('input', () => { for (const c of k.value) { const p = c.codePointAt(0); rfb.sendKey(p < 256 ? p : 0x01000000 | p); } k.value = ''; });
+k.addEventListener('keydown', e => { if (KEYS[e.key]) { e.preventDefault(); rfb.sendKey(KEYS[e.key]); } });
+$('kb').onclick = () => k.focus();
+$('done').onclick = async () => { doneSent = true; st.textContent = 'finishing'; const r = await fetch(path + '/done', {method: 'POST'}); finish(await r.text()); };
+</script>"""
+
 
 COOKIE_PAGE = """<!doctype html><meta charset=utf-8>
 <meta name=viewport content="width=device-width,initial-scale=1"><meta name=referrer content=no-referrer>
@@ -153,6 +188,8 @@ class Viewer:
         self.app = web.Application()
         self.app.router.add_get("/v/{token}", self._page)
         self.app.router.add_get("/v/{token}/ws", self._ws)
+        self.app.router.add_get("/v/{token}/novnc/{file:[A-Za-z0-9_/.-]+}", self._novnc)
+        self.app.router.add_get("/v/{token}/screen", self._screen)
         self.app.router.add_post("/v/{token}/done", self._done)
         if cookies is not None:
             self.app.router.add_get("/c/{token}", self._cookie_page)
@@ -188,7 +225,70 @@ class Viewer:
             return r
         if not self.handoff.valid(request.match_info["token"]):
             return web.Response(status=404, text="This link is unknown, used or expired.", headers=self._headers())
-        return web.Response(text=PAGE, content_type="text/html", headers=self._headers())
+        s = self.handoff.session_for(request.match_info["token"])
+        return web.Response(text=PAGE if s.window is None else WINDOW_PAGE, content_type="text/html",
+                            headers=self._headers())
+
+    def _window(self, request):
+        """The plain window behind this link, or None."""
+        s = self.handoff.session_for(request.match_info["token"])
+        return (s, s.window) if s is not None and s.window is not None else (None, None)
+
+    async def _novnc(self, request):
+        """noVNC's own files, from the window service that carries them."""
+        if (r := self._refused(request)) is not None:
+            return r
+        _, window = self._window(request)
+        name = request.match_info["file"]
+        if window is None or not name.endswith(".js") or ".." in name:
+            return web.Response(status=404, headers=self._headers())
+        try:
+            async with ClientSession() as http, http.get(f"{window.novnc}/{name}") as up:
+                if up.status != 200:
+                    return web.Response(status=404, headers=self._headers())
+                return web.Response(body=await up.read(), content_type="text/javascript", headers=self._headers())
+        except ClientError:
+            return web.Response(status=502, text="the window service did not answer", headers=self._headers())
+
+    async def _screen(self, request):
+        """The window's screen, passed through while the link lives. What the person does is not read or counted."""
+        if (r := self._refused(request)) is not None:
+            return r
+        token = request.match_info["token"]
+        s, window = self._window(request)
+        if window is None:
+            return web.Response(status=404, text=ENDED, headers=self._headers())
+        ws = web.WebSocketResponse(heartbeat=20, compress=False, max_msg_size=0)
+        await ws.prepare(request)
+        started = time.monotonic()
+
+        async def relay(src, dst):
+            async for m in src:
+                if m.type == WSMsgType.BINARY:
+                    await dst.send_bytes(m.data)
+
+        async def watch():
+            ev = self.handoff.ended(token)
+            while self.handoff.valid(token):        # also notices expiry, which no event marks
+                try:
+                    await asyncio.wait_for(ev.wait(), WATCH_S)
+                except asyncio.TimeoutError:
+                    pass
+
+        try:
+            async with ClientSession() as http, http.ws_connect(window.ws_url + "/screen", max_msg_size=0) as up:
+                tasks = [asyncio.ensure_future(c) for c in (relay(ws, up), relay(up, ws), watch())]
+                await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+                for t in tasks:
+                    t.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+        except ClientError:
+            log.info("the window service did not answer")
+        finally:
+            self.handoff.view_closed(s, {"seconds": round(time.monotonic() - started)},
+                                     "closed_by_viewer" if self.handoff.valid(token) else "link_ended")
+            await ws.close()
+        return ws
 
     async def _cookie_page(self, request):
         if self.approvals is None or (r := self._refused(request)) is not None:

@@ -92,6 +92,12 @@ def watch(s) -> _Recorder:
     return rec
 
 
+def rewatch(s) -> _Recorder:
+    """A new connection to the browser has a new context: record that one."""
+    s._recorder = None
+    return watch(s)
+
+
 # -- script ------------------------------------------------------------------------------------
 async def evaluate(s, function: str, ref=None):
     st = driver._guard(s)
