@@ -29,6 +29,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="append one JSON line per tool call to this file")
     p.add_argument("--pool", metavar="CDP_URL", default=os.environ.get("AUSTRINGER_POOL"),
                    help="attach to a shared Chromium over CDP (each session gets its own context)")
+    p.add_argument("--window", metavar="URL", default=os.environ.get("AUSTRINGER_WINDOW"),
+                   help="the window service (window/), for sites whose grant says `browser: window`")
     return p
 
 
@@ -79,7 +81,11 @@ def make_runtime(args):
         # Hand login rides the approver's identity: with no approver configured the live view refuses everyone.
         from austringer.handoff import Handoff
         handoff = Handoff(base_url=approvals.base_url, audit=audit)
-    registry = Registry(source=source)
+    window = None
+    if args.window:
+        from austringer.window import WindowSource
+        window = WindowSource(args.window)
+    registry = Registry(source=source, window=window)
     cookies = None
     if approvals is not None:
         from austringer.cookies import CookieDrop
@@ -87,7 +93,7 @@ def make_runtime(args):
     site_drafts = None
     if approvals is not None and args.sites:
         from austringer.addsite import SiteDrafts
-        site_drafts = SiteDrafts(base_url=approvals.base_url, sites_dir=args.sites, audit=audit)
+        site_drafts = SiteDrafts(base_url=approvals.base_url, sites_dir=args.sites, audit=audit, window=window is not None)
     if handoff is not None:
         registry.on_close.append(handoff.drop_session)      # a closed session's live-view links die with it
     return Runtime(registry=registry, broker=broker, approvals=approvals, handoff=handoff, cookies=cookies,

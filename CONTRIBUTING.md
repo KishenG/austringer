@@ -7,7 +7,7 @@ Issues and pull requests are welcome. For anything larger than a fix, open an is
 Every file in `tests/` is a plain script, not a pytest module; it prints `N passed, M failed` and exits non-zero on failure.
 
 ```sh
-sh scripts/canary.sh                 # scratch virtualenv, installs Chromium, runs every test file
+sh scripts/canary.sh                 # scratch virtualenv, installs Chromium, a screen server and noVNC, runs every test file
 python3 tests/test_policy.py         # one file; set CHROME to a Chromium binary for browser tests
 ```
 

@@ -26,6 +26,7 @@ class FakeSession:
     identity = "main"
     grant = None
     policy = None
+    window = None
     human_in_control = False
     human_until = None
 

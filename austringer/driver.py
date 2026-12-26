@@ -92,6 +92,8 @@ def _guard(s, allow_dialog=False):
         s.human_in_control = False          # the live view expired without a Done
     if s.human_in_control:
         raise HumanInControl("a human is holding this page; wait for them to finish")
+    if s.crawler is None:
+        raise HumanInControl("the browser is on its way back from a person; try again in a few seconds")
     st = _state(s)
     if st.pending and not allow_dialog:
         raise DialogPending(f"a dialog is open: {st.pending[0].message!r}; call browser_handle_dialog")

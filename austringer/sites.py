@@ -71,8 +71,8 @@ def parse_grant(data: dict, expect_site: Optional[str] = None) -> SiteGrant:
     if data.get("allow_evaluate") and cred:
         raise GrantError("a grant with a credential cannot allow_evaluate: page script could read the password")
     browser = data.get("browser", "headless")
-    if browser not in ("headless", "headful"):
-        raise GrantError("browser is headless or headful")
+    if browser not in ("headless", "headful", "window"):
+        raise GrantError("browser is headless, headful or window")
     cookies = data.get("session_cookies") or []
     if not isinstance(cookies, list):
         raise GrantError("session_cookies is a list of {name, domain}")

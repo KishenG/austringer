@@ -22,9 +22,10 @@ from mcp_types import ToolAnnotations
 from austringer import ATTRIBUTION, __version__, devtools, driver, policy, reader, records, routines, steplog
 from austringer.audit import Audit
 from austringer.broker import Broker, OriginMismatch
-from austringer.registry import CapExceeded, ProfileBusy, Registry, SessionNotFound
+from austringer.registry import BrowserAway, CapExceeded, ProfileBusy, Registry, SessionNotFound
 from austringer.scrub import scrubber
 from austringer.sites import GrantError, load_grant, require_terms
+from austringer.window import WindowError
 
 current_namespace: contextvars.ContextVar = contextvars.ContextVar("austringer_namespace", default="local")
 MAX_RESULT_CHARS = 60000
@@ -60,7 +61,8 @@ class ToolNotAllowed(Exception):
 
 
 FRIENDLY = (ToolNotAllowed, driver.RefOnly, driver.StaleRef, driver.DialogPending, driver.HumanInControl, driver.UploadRefused,
-            policy.Refused, driver.NoMatch, devtools.NotGranted, routines.RoutineError, OriginMismatch, CapExceeded, ProfileBusy, SessionNotFound, GrantError, reader.ReadFailed)
+            policy.Refused, driver.NoMatch, devtools.NotGranted, routines.RoutineError, OriginMismatch, CapExceeded, ProfileBusy, SessionNotFound, GrantError, reader.ReadFailed,
+            BrowserAway, WindowError)
 
 
 def _text(result) -> Any:
@@ -165,6 +167,7 @@ def build_server(rt: Runtime, name: str = "austringer") -> MCPServer:
             s = await rt.registry.open(ns, session, site=site, identity=grant.identity, grant=grant.raw)
         await policy.install(s, grant.policy(**rt.policy_kwargs))
         devtools.watch(s)
+        s.on_attach = [devtools.rewatch]
         s.min_interval = grant.min_interval_seconds
         if grant.open_web:
             return {"session": session, "site": site, "open_web": True, "mode": "read"}

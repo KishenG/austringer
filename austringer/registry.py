@@ -5,6 +5,7 @@ included), so isolation is a crawler with its own isolated context. The driver
 acts on the page that crawler owns; the reader reads the same page with js_only.
 """
 import asyncio
+import logging
 import os
 import time
 import uuid
@@ -12,8 +13,11 @@ from typing import Callable, Optional
 
 from crawl4ai import AsyncWebCrawler, BrowserConfig, CrawlerRunConfig
 
-from austringer import profiles
+from austringer import policy, profiles
 from austringer.policy import CHECK_ORIGINS
+from austringer.window import WindowError, WindowSource
+
+log = logging.getLogger("austringer.registry")
 
 
 class CapExceeded(Exception):
@@ -26,6 +30,10 @@ class ProfileBusy(Exception):
 
 class SessionNotFound(KeyError):
     pass
+
+
+class BrowserAway(Exception):
+    """Austringer has let go of this session's browser so that a person can use it with nothing attached."""
 
 
 class PoolSource:
@@ -96,10 +104,16 @@ class Session:
         self.grant = None        # the site grant, when a site is named
         self.policy = None       # set by policy.install
         self.profiles_base = None  # set by the registry that opened it
+        self.window = None       # a plain window that outlives our connection (grant `browser: window`)
+        self.on_attach = []      # callables(session) run after each connection to the window
+        self.closed = False
+        self._attaching = asyncio.Lock()
 
     # Playwright objects, always read from Crawl4AI's own table so a tab switch is seen.
     # This is the one private access (PATCHES.md P-1).
     def _entry(self):
+        if self.crawler is None:
+            raise BrowserAway("the browser is with a person, or on its way back; try again in a few seconds")
         return self.crawler.crawler_strategy.browser_manager.sessions[self.session_id]
 
     @property
@@ -116,6 +130,51 @@ class Session:
         ctx, _, _ = bm.sessions[self.session_id]
         bm.sessions[self.session_id] = (ctx, page, time.time())
 
+    # A window session can let go of its browser and take it back. The window and its tabs stay.
+    async def attach(self):
+        """Connect to the window and take its newest tab. Does nothing while connected or once closed."""
+        async with self._attaching:
+            if self.crawler is not None or self.closed:
+                return
+            crawler = AsyncWebCrawler(config=self.window.browser_config())
+            await crawler.start()
+            try:
+                bm = crawler.crawler_strategy.browser_manager
+                ctx = bm.browser.contexts[0]            # the window's own profile, not an isolated context
+                page = ctx.pages[-1] if ctx.pages else await ctx.new_page()
+                await self._drop_workers(ctx, page)
+                bm.sessions[self.session_id] = (ctx, page, time.time())
+                self.crawler, self.dialogs = crawler, None
+                if self.policy is not None:
+                    await policy.install(self, self.policy)
+                for cb in self.on_attach:
+                    cb(self)
+            except BaseException:
+                self.crawler = None
+                await self._disconnect(crawler)
+                raise
+
+    async def detach(self):
+        async with self._attaching:
+            crawler, self.crawler = self.crawler, None
+            if crawler is not None:
+                await self._disconnect(crawler)
+
+    @staticmethod
+    async def _disconnect(crawler):
+        crawler.crawler_strategy.browser_manager.sessions.clear()      # or Crawl4AI closes the tab as it leaves
+        try:
+            await crawler.close()
+        except Exception:
+            log.debug("the window's connection did not close cleanly")
+
+    async def _drop_workers(self, ctx, page):
+        """A service worker registered while nothing was attached could answer requests past the policy."""
+        cdp = await ctx.new_cdp_session(page)
+        for o in (self.grant or {}).get("origins") or []:
+            await cdp.send("Storage.clearDataForOrigin", {"origin": o, "storageTypes": "service_workers"})
+        await cdp.detach()
+
     def touch(self):
         self.last_used = time.monotonic()
 
@@ -128,7 +187,8 @@ class Registry:
     def __init__(self, source=None, max_total=4, max_per_agent=2, idle_seconds=600.0,
                  hard_seconds=1800.0, reap_interval=1.0, memory_limit_fraction=0.8,
                  memory_fraction: Callable[[], Optional[float]] = container_memory_fraction,
-                 profiles_base: Optional[str] = None):
+                 profiles_base: Optional[str] = None, window: Optional[WindowSource] = None):
+        self.window = window                    # starts plain windows for grants with `browser: window`
         self.source = source or LaunchSource()
         self.max_total = max_total
         self.max_per_agent = max_per_agent
@@ -170,6 +230,9 @@ class Registry:
             pkey = (site, identity) if site and identity else None
             if pkey and pkey in self._profile_holders:
                 raise ProfileBusy(f"{site}/{identity} is held by another session")
+            if (grant or {}).get("browser") == "window":
+                sess = await self._open_window(namespace, name, site, identity, grant)
+                return await self._keep(sess, pkey)
             headful = (grant or {}).get("browser") == "headful"
             # Crawl4AI's fixed user agent names another version than the page can read, and a bot check compares the two.
             own = bool(CHECK_ORIGINS & {o.rstrip("/") for o in (grant or {}).get("origins") or []})
@@ -186,16 +249,33 @@ class Registry:
                 raise
             sess = Session(namespace, name, crawler, sid, site=site, identity=identity)
             sess.grant = grant
-            sess.profiles_base = self.profiles_base     # the broker stores a login where this registry loads it
-            if pkey:
-                stored = profiles.load_state(site, identity, self.profiles_base)
-                if stored:
-                    await profiles.apply_state(sess.context, stored)
-            self._sessions[(namespace, name)] = sess
-            if pkey:
-                self._profile_holders[pkey] = (namespace, name)
-            self._ensure_reaper()
-            return sess
+            return await self._keep(sess, pkey)
+
+    async def _open_window(self, namespace, name, site, identity, grant) -> Session:
+        if self.window is None:
+            raise WindowError("this grant asks for `browser: window`, and no window service is configured "
+                              "(--window, see docs/configuration.md)")
+        sess = Session(namespace, name, None, f"austringer-{uuid.uuid4().hex[:12]}", site=site, identity=identity)
+        sess.grant = grant
+        sess.window = await self.window.create(grant)
+        try:
+            await sess.attach()
+        except BaseException:
+            await sess.window.end()
+            raise
+        return sess
+
+    async def _keep(self, sess, pkey) -> Session:
+        sess.profiles_base = self.profiles_base     # the broker stores a login where this registry loads it
+        if pkey:
+            stored = profiles.load_state(*pkey, self.profiles_base)
+            if stored:
+                await profiles.apply_state(sess.context, stored)
+        self._sessions[sess.key] = sess
+        if pkey:
+            self._profile_holders[pkey] = sess.key
+        self._ensure_reaper()
+        return sess
 
     async def close(self, namespace, name="main"):
         async with self._lock:
@@ -205,6 +285,7 @@ class Registry:
         sess = self._sessions.pop((namespace, name), None)
         if sess is None:
             return
+        sess.closed = True
         for cb in list(self.on_close):
             try:
                 res = cb(sess)
@@ -214,6 +295,10 @@ class Registry:
                 pass
         if sess.site and sess.identity:
             self._profile_holders.pop((sess.site, sess.identity), None)
+        if sess.window is not None:
+            await sess.detach()
+            await sess.window.end()
+            return
         try:
             await sess.crawler.close()
         except Exception:

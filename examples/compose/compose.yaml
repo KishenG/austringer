@@ -19,6 +19,16 @@ services:
       timeout: 6s
       retries: 6
 
+  window:
+    # Only for sites with a bot check (docs/sites.md): a plain Chrome window a person can use with nothing attached.
+    # Start it with `docker compose --profile window up -d`. No password, so it is never published either.
+    profiles: [window]
+    build: ../../window
+    restart: unless-stopped
+    cap_add: [SYS_ADMIN]                      # Chrome's own sandbox
+    shm_size: 512m
+    mem_limit: 1536m
+
   austringer:
     build: ../..
     restart: unless-stopped
@@ -27,6 +37,7 @@ services:
         condition: service_healthy
     environment:
       AUSTRINGER_POOL: ws://browser:3000
+      AUSTRINGER_WINDOW: http://window:3000   # used only by grants with `browser: window`
       AUSTRINGER_AGENTS: /config/agents.yaml
     ports:
       - "127.0.0.1:8931:8080"                 # this machine only
