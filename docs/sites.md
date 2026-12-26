@@ -75,6 +75,10 @@ Sources: `austringer/devtools.py`, `tests/test_devtools.py`.
 
 ## Sites with a bot check
 
+![An illustration of a site that checks for a person: Austringer disconnects from the browser, a person ticks the box from their phone and presses Done, then Austringer connects again and the agent reads the page as markdown](img/austringer-window.gif)
+
+*An illustration on a made-up site, with `browser: window`.*
+
 Some sites show a Cloudflare check before the page. Austringer does not solve it. A person passes it, and the agent carries on in the same browser:
 
 ```yaml
@@ -92,6 +96,8 @@ browser: window                         # needs the window service, see configur
 4. Austringer connects again. If the check has gone, the hand-over ends as `check_passed` and the pass is stored for the next session. How long it lasts is the site's choice.
 
 The add-a-site page writes this grant when you tick the check and a window service is configured.
+
+**If a first tap does nothing**, tap again once the page fills the screen. Just after the service starts, Chrome can take a few seconds to change to the shape of the phone, and it ignores taps until then.
 
 **What was tried.** On 25 and 26 December 2026 a person tried one real Cloudflare check three times with Austringer connected to the browser, and it refused each time. With `browser: window` the first try passed on the same site: the agent read the page after the person pressed Done, and a new session a few seconds later got in without a person. How long that lasts, other sites, and which difference mattered are not established. Cloudflare says it does [not support automated browsers](https://developers.cloudflare.com/cloudflare-challenges/reference/supported-browsers/) for its checks, so it may refuse at any time. Check that the site's terms allow your use: passing the check does not change them.
 

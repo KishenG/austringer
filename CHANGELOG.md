@@ -12,7 +12,7 @@ First release. Drive tools matching Playwright MCP, page-to-markdown reading in 
 - `examples/compose`: Austringer and a Chromium with Docker Compose.
 - `browser_evaluate`, `browser_console_messages`, `browser_network_requests`, `browser_network_request`, `browser_resize`, `browser_emulate_media`, `browser_drag` and `browser_drop`. Script, console and request detail need the site grant's permission (`tests/test_devtools.py`).
 - `open_web: true` site grants: read any public page with the existing tools, read only, no login and nothing stored; the address denylist and redirect checks are unchanged (`tests/test_open_web.py`).
-- README: use-case section and two diagrams (architecture, a typical run).
+- README: use-case section, two diagrams (architecture, a typical run) and two animated illustrations.
 - Documentation: `docs/configuration.md`, `docs/sites.md`, `SECURITY.md`, `CONTRIBUTING.md`, `AGENTS.md`, example grant and `agents.yaml` under `examples/`.
 - Issue and pull request templates, Dependabot for GitHub Actions, secret-scan allowlist for test fixtures.
 - Weekly digest workflow (`.github/workflows/digest.yml`, `scripts/weekly_digest.py`): one issue for the owner when someone else was active that week, nothing on a quiet week (`tests/test_weekly_digest.py`).
