@@ -15,6 +15,12 @@ Status: 0.1, the first release. Run it with [Docker Compose](examples/compose/RE
 
 *An illustration of the flow on a made-up site, not a recording of a real session.*
 
+When a site checks for a person, Austringer lets go of the browser and you pass the check yourself. This needs the optional window service, and a site may still refuse: see [sites with a bot check](docs/sites.md#sites-with-a-bot-check).
+
+![An illustration of a site that checks for a person: Austringer disconnects from the browser, a person ticks the box from their phone and presses Done, then Austringer connects again and the agent reads the page as markdown](docs/img/austringer-window.gif)
+
+*Also an illustration on a made-up site.*
+
 ## Why it exists
 
 Agents are good at reading and bad at getting to the page worth reading. The pages that matter to a person's work often sit behind a login, a search form or a filter, and the tools that exist do half the job each: a browser driver returns an accessibility snapshot meant for clicking, and a page-to-markdown crawler cannot sign in and click through. Austringer does both in one session, for the jobs below.

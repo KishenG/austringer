@@ -75,6 +75,10 @@ Sources: `austringer/devtools.py`, `tests/test_devtools.py`.
 
 ## Sites with a bot check
 
+![An illustration of a site that checks for a person: Austringer disconnects from the browser, a person ticks the box from their phone and presses Done, then Austringer connects again and the agent reads the page as markdown](img/austringer-window.gif)
+
+*An illustration on a made-up site, with `browser: window`.*
+
 Some sites show a Cloudflare check before the page. Austringer does not solve it. A person passes it, and the agent carries on in the same browser:
 
 ```yaml
