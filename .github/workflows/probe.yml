@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        n: [1, 2, 3, 4, 5, 6]
+        n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -22,7 +22,7 @@ jobs:
           dpkg -l | grep -E "novnc|openbox|tigervnc" | awk '{print $2,$3}'
           export CHROME=$(v/bin/python -c "from playwright.sync_api import sync_playwright as s;p=s().start();print(p.chromium.executable_path);p.stop()")
           mkdir shots; export PYTHONPATH=$PWD/tests:$PWD
-          for k in $(seq 12); do N=1 timeout 90 v/bin/python tests/probe.py 2>&1 | grep -E "RESULT|WIRE|Error" || echo "RESULT none"; done
+          for k in $(seq 7); do timeout 120 v/bin/python tests/probe.py 2>&1 | grep -E "RESIZE|FAIL|passed,|Error" || echo "RESULT none"; done
       - uses: actions/upload-artifact@v5
         if: always()
         with:

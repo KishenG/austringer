@@ -37,6 +37,7 @@ BIG = "position:fixed;inset:0;width:100%;height:100%;font-size:40px"
 CHECK = """<!doctype html><title>Just a moment...</title><script>window._cf_chl_opt = {};
 const attached = () => navigator.serviceWorker === undefined;
 const early = attached();
+addEventListener('resize', () => fetch('/width/' + innerWidth));
 function pass() { fetch('/pass?attached=' + (early || attached()), {method: 'POST'}).then(() => location.reload()); }
 </script><button style="%s" onclick="pass()">I am human</button>""" % BIG
 HOME = "<!doctype html><title>Jobs</title><h1>Job search</h1><p>Twelve jobs</p>"
@@ -56,7 +57,7 @@ class Site(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         gets.append(self.path)
         cookie = self.headers.get("Cookie") or ""
-        if self.path == "/favicon.ico":   # Chrome asks for it by itself, with the check's cookies
+        if self.path == "/favicon.ico" or self.path.startswith("/width/"):   # not a visit to the check
             return self._send("")
         if self.path == "/form":
             return self._send(FORM)
@@ -170,7 +171,10 @@ async def main():
         await phone.wait_for_function("document.querySelector('#screen canvas').width < 700")
         size = await phone.evaluate("[innerWidth, document.querySelector('#screen canvas').width]")
         check("W9 the window takes the phone's shape", size[0] == size[1] == 520, size)
-        await asyncio.sleep(1.5)
+        # The screen changes first and Chrome follows, now and then seconds later. Chrome drops a tap made in between.
+        t = time.monotonic()
+        check("W9b and Chrome follows by itself", await until(lambda: "/width/520" in gets), f"{time.monotonic() - t:.1f} s")
+        await asyncio.sleep(0.5)
         if os.environ.get("WINDOW_SHOT"):
             await phone.screenshot(path=os.environ["WINDOW_SHOT"])
         await phone.touchscreen.tap(195, 500)

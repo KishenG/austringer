@@ -30,14 +30,14 @@ from austringer.sites import load_grant
 from austringer.viewer import Viewer
 from austringer.window import WindowError, WindowSource, grant_hosts
 
-HERE = os.path.join(os.getcwd(), "tests")
+HERE = os.path.dirname(os.path.abspath(__file__))
 CF = "https://challenges.cloudflare.com"
-N=int(os.environ["N"]); SERVICE, VIEW = 3917+N, 9517+N
+SERVICE, VIEW = 3917, 9517
 BIG = "position:fixed;inset:0;width:100%;height:100%;font-size:40px"
 CHECK = """<!doctype html><title>Just a moment...</title><script>window._cf_chl_opt = {};
 const attached = () => navigator.serviceWorker === undefined;
 const early = attached();
-for (const t of ['pointerdown','mousedown','mouseup','click','contextmenu','resize','focus','pageshow']) addEventListener(t, e=>{ fetch('/log?'+encodeURIComponent(JSON.stringify([t, Math.round(performance.now()), e.button, e.clientX, e.clientY, innerWidth])));}, true);
+addEventListener('resize', () => fetch('/width/' + innerWidth));
 function pass() { fetch('/pass?attached=' + (early || attached()), {method: 'POST'}).then(() => location.reload()); }
 </script><button style="%s" onclick="pass()">I am human</button>""" % BIG
 HOME = "<!doctype html><title>Jobs</title><h1>Job search</h1><p>Twelve jobs</p>"
@@ -56,9 +56,8 @@ class Site(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         gets.append(self.path)
-        if self.path.startswith("/log"): return self._send("")
         cookie = self.headers.get("Cookie") or ""
-        if self.path == "/favicon.ico":   # Chrome asks for it by itself, with the check's cookies
+        if self.path == "/favicon.ico" or self.path.startswith("/width/"):   # not a visit to the check
             return self._send("")
         if self.path == "/form":
             return self._send(FORM)
@@ -167,27 +166,19 @@ async def main():
     async with async_playwright() as pw:
         b = await pw.chromium.launch(executable_path=chrome_path(), args=["--no-sandbox"])
         phone = await (await b.new_context(viewport={"width": 390, "height": 780}, is_mobile=True, has_touch=True)).new_page()
-        await phone.add_init_script("""window.OUT=[];const o=WebSocket.prototype.send;WebSocket.prototype.send=function(d){try{const u=d instanceof ArrayBuffer?new Uint8Array(d):new Uint8Array(d.buffer||[],d.byteOffset||0,d.byteLength||0);if(u[0]!==3)OUT.push([Math.round(performance.now()),[...u.slice(0,40)].join(',')])}catch(e){};return o.call(this,d)};
-for(const t of ['touchstart','touchend','touchcancel'])addEventListener(t,e=>OUT.push([Math.round(performance.now()),t,e.target.tagName]),true);""")
         await phone.goto(tk["view"])
         await phone.wait_for_selector("#screen canvas")
         await phone.wait_for_function("document.querySelector('#screen canvas').width < 700")
         size = await phone.evaluate("[innerWidth, document.querySelector('#screen canvas').width]")
         check("W9 the window takes the phone's shape", size[0] == size[1] == 520, size)
-        await asyncio.sleep(float(os.environ.get("SETTLE","1.5")))
+        # The screen changes first and Chrome follows, now and then seconds later. Chrome drops a tap made in between.
+        t = time.monotonic()
+        check("W9b and Chrome follows by itself", await until(lambda: "/width/520" in gets), f"{time.monotonic() - t:.1f} s")
+        print(f"RESIZE {time.monotonic() - t:.1f} s", flush=True)
+        await asyncio.sleep(0.5)
         if os.environ.get("WINDOW_SHOT"):
             await phone.screenshot(path=os.environ["WINDOW_SHOT"])
-        import urllib.parse
-        def evs(): return [urllib.parse.unquote(g[5:]) for g in gets if g.startswith("/log")]
-        n=len(evs()); t=time.monotonic()
-        await phone.touchscreen.tap(195, 500); t=time.monotonic()-t
-        ok=await until(lambda: posts, 15)
-        print("RESULT tap", ok, "took %.2f"%t, "" if ok else ("before", evs()[:n], "after", evs()[n:]), flush=True)
-        if not ok:
-            print("WIRE", await phone.evaluate("OUT"), await phone.evaluate("[innerWidth,innerHeight,visualViewport.scale,document.querySelector('#screen canvas').width,document.querySelector('#screen canvas').height,JSON.stringify(document.querySelector('#screen canvas').getBoundingClientRect())]"), flush=True)
-            await phone.screenshot(path=f"shots/fail{N}-{int(time.time())}.png")
-            await phone.touchscreen.tap(195, 500); print("RESULT second tap", await until(lambda: posts, 5), evs()[n:], flush=True)
-        await b.close(); await reg.close_all(); await viewer.stop(); service.terminate(); service.wait(15); os._exit(0)
+        await phone.touchscreen.tap(195, 500)
         check("W10 a tap passes the check, and the page saw nothing attached",
               await until(lambda: posts) and posts == ["/pass?attached=false"], posts)
         await asyncio.sleep(1)
