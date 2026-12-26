@@ -97,6 +97,8 @@ browser: window                         # needs the window service, see configur
 
 The add-a-site page writes this grant when you tick the check and a window service is configured.
 
+**If a first tap does nothing**, tap again once the page fills the screen. Just after the service starts, Chrome can take a few seconds to change to the shape of the phone, and it ignores taps until then.
+
 **What was tried.** On 25 and 26 December 2026 a person tried one real Cloudflare check three times with Austringer connected to the browser, and it refused each time. With `browser: window` the first try passed on the same site: the agent read the page after the person pressed Done, and a new session a few seconds later got in without a person. How long that lasts, other sites, and which difference mattered are not established. Cloudflare says it does [not support automated browsers](https://developers.cloudflare.com/cloudflare-challenges/reference/supported-browsers/) for its checks, so it may refuse at any time. Check that the site's terms allow your use: passing the check does not change them.
 
 Without `browser: window` the check is loaded again when a person takes over, the browser sends its own requests instead of Austringer fetching for it, and names under `challenges.cloudflare.com` are allowed with it. Redirects are still checked at every hop (`tests/test_browser_fetch.py`).
