@@ -157,7 +157,7 @@ python3 tests/test_read.py            # one file, with CHROME set to a Chromium 
 | Control | What it does |
 |---|---|
 | Default-deny sites | No site opens without its own grant and a `TERMS.md` decision of `allowed` |
-| Address denylist | Private, loopback, link-local and tailnet (`100.64.0.0/10`) addresses are refused, including every redirect hop |
+| Address denylist | Private, loopback, link-local and tailnet (`100.64.0.0/10`) addresses are refused, including every redirect hop. Not while a person holds a [window](docs/configuration.md#window-service---window): only the grant's host names resolve then |
 | Isolation | One crawler and one browser context per agent session; session caps and idle expiry per agent |
 | Credential broker | The agent names a vault item; the broker fills the form and returns only `logged_in` or `needs_human`; a vault login needs a person's approval first |
 | Output scrubbing | Known secrets and typed passwords are removed from output and from saved routines |
