@@ -2,6 +2,8 @@
 
 Drive a logged-in browser and read the page as markdown, in one session, for AI agents.
 
+**Why "Austringer"?** An austringer is a person who keeps and flies goshawks, the birds once sent out to bring back food for the kitchen. Here, each browser is a goshawk. Your agent tells the austringer what it needs, and the austringer sends a hawk out to fetch it.
+
 Austringer gives an agent the verbs of Playwright MCP (navigate, snapshot, click, fill, tabs, dialogs) and the page-to-markdown output of Crawl4AI inside one browser session, with a per-site policy, a credential broker the agent never sees, and a hand-login step for two-factor pages.
 
 [![test](https://github.com/KishenG/austringer/actions/workflows/test.yml/badge.svg)](https://github.com/KishenG/austringer/actions/workflows/test.yml)
