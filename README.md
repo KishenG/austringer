@@ -90,7 +90,7 @@ Everything in the figures is an Austringer feature; none of it needs a particula
 - Run page JavaScript on a site with a stored credential, or on any site whose grant does not allow it.
 - Return a password to the agent.
 
-It does not announce that it is automated. Crawl4AI's defaults tell a site that the browser is not automated (`navigator.webdriver` is false) and send a fixed Chrome user agent, which may name a different version from the Chromium that is running. Austringer keeps those defaults and adds no stealth plugin of its own. If a site's terms ask automated visitors to identify themselves, this does not do it.
+It does not announce that it is automated. Crawl4AI's defaults tell a site that the browser is not automated (`navigator.webdriver` is false) and send a fixed Chrome user agent, which may name a different version from the Chromium that is running. Austringer keeps those defaults and adds no stealth plugin of its own. One exception: on a site whose grant lists a bot check, the browser keeps its own user agent and version. If a site's terms ask automated visitors to identify themselves, this does not do it.
 
 ## Quickstart
 

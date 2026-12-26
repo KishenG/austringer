@@ -140,7 +140,7 @@ The tests attach to a throwaway local Chromium started with `--remote-debugging-
 
 If you run `sockpuppetbrowser` yourself, set `CHROME_DISABLE_WEB_SECURITY=false`: version 0.0.5 turns Chrome's cross-origin protection off unless told otherwise.
 
-Either way, Crawl4AI's defaults report `navigator.webdriver` as false and send a fixed Chrome user agent, which may differ from the Chromium that is running.
+Either way, Crawl4AI's defaults report `navigator.webdriver` as false and send a fixed Chrome user agent, which may differ from the Chromium that is running. A grant that lists `https://challenges.cloudflare.com` keeps the browser's own user agent and version. That needs one Chrome per connection, as `sockpuppetbrowser` gives, or no `--pool`: on one Chrome shared by several connections, headers set for one session reach another's pages.
 
 Without `--pool`, `LaunchSource` launches a dedicated Chromium per session.
 
