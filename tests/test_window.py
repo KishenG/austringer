@@ -56,6 +56,8 @@ class Site(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         gets.append(self.path)
         cookie = self.headers.get("Cookie") or ""
+        if self.path == "/favicon.ico":   # Chrome asks for it by itself, with the check's cookies
+            return self._send("")
         if self.path == "/form":
             return self._send(FORM)
         if "pass=ok" in cookie:
