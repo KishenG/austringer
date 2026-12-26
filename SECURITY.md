@@ -11,7 +11,7 @@ It is a second line of defence, not a sandbox.
 | Protected | How |
 |---|---|
 | An agent opening a site you did not grant | Default-deny: a site opens only with its own `site.yaml` and a `TERMS.md` decision of `allowed` |
-| An agent reaching private networks through the browser | Loopback, private, link-local and `100.64.0.0/10` addresses are refused, including every redirect hop |
+| An agent reaching private networks through the browser | Loopback, private, link-local and `100.64.0.0/10` addresses are refused, including every redirect hop. Not while a person holds a [window](docs/configuration.md#window-service---window): only the grant's host names resolve then |
 | An agent seeing a credential | The agent names a vault item; the broker fills the form; output and saved routines are scrubbed of known secrets |
 | One agent reading another's session | One browser context and crawler per session, caps per agent |
 | Page script reading a password | `browser_evaluate` never runs on a grant with a credential, and script and a hand login are never allowed in the same session |
