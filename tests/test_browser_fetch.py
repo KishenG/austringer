@@ -2,6 +2,7 @@
 import asyncio
 import http.server
 import os
+import re
 import threading
 
 os.environ["AUSTRINGER_TEST"] = "1"
@@ -29,11 +30,12 @@ GET = "fetch(%r).then(r => r.text()).catch(() => 'blocked')"
 
 
 def serve(pages):
-    hits = []
+    hits, heads = [], {}
 
     class H(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
             hits.append(self.path)
+            heads[self.path] = {k.lower(): v for k, v in self.headers.items()}
             to, body = pages.get(self.path, (None, "none"))
             self.send_response(302 if to else 200)
             if to:
@@ -50,6 +52,7 @@ def serve(pages):
 
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
+    hits.append(heads)
     return hits, srv.server_address[1], srv
 
 
@@ -104,8 +107,28 @@ async def main():
     FETCHED.clear()
     await driver.navigate(s2, A + "/")
     check("F13 a grant with no bot check works as before", FETCHED == [A + "/"], FETCHED)
+    await reg.close("a", "plain")
+
+    # A browser of its own, as a pool gives each session: on one shared Chrome, an earlier session's headers reach later pages.
+    own_chrome = start_chrome(9496)
+    own_reg = Registry(source=PoolSource("http://127.0.0.1:9496"))
+
+    async def versions(name, origins):
+        x = await own_reg.open("a", name, grant={"site": "x", "origins": origins})
+        await policy.install(x, Policy(origins=origins, allow_loopback_for_tests=True))
+        await driver.navigate(x, A + "/data")
+        page = await x.page.evaluate("navigator.userAgentData.brands.find(b => b.brand === 'Chromium').version")
+        h = a_hits[0]["/data"]
+        await own_reg.close("a", name)
+        return page, re.search(r"Chrome/(\d+)", h["user-agent"]).group(1), h.get("sec-ch-ua", "")
+
+    page, ua, hint = await versions("own", [A, CF])
+    check("F14 with a bot check, the headers and the page name the same version", page == ua and f'"Chromium";v="{page}"' in hint,
+          (page, ua, hint))
+    check("F15 and the browser does not claim to be Google Chrome", "Google Chrome" not in hint, hint)
     await reg.close_all()
     chrome.terminate()
+    own_chrome.terminate()
     for x in (srv_out, srv_f, srv_a):
         x.shutdown()
     done()

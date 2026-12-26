@@ -13,6 +13,7 @@ from typing import Callable, Optional
 from crawl4ai import AsyncWebCrawler, BrowserConfig, CrawlerRunConfig
 
 from austringer import profiles
+from austringer.policy import CHECK_ORIGINS
 
 
 class CapExceeded(Exception):
@@ -33,9 +34,10 @@ class PoolSource:
     def __init__(self, cdp_url: str):
         self.cdp_url = cdp_url
 
-    def browser_config(self, storage_state: Optional[str] = None, headful: bool = False) -> BrowserConfig:
+    def browser_config(self, storage_state: Optional[str] = None, headful: bool = False,
+                       own_identity: bool = False) -> BrowserConfig:
         # headful: the pool's own option (sockpuppetbrowser `?headful=true`, Chrome under xvfb-run). Nothing else about
-        # the browser changes here; Crawl4AI's own defaults (user agent, automation flag) stay, see docs/configuration.md.
+        # the browser changes with it; Crawl4AI's own defaults (user agent, automation flag) stay, see docs/configuration.md.
         url = self.cdp_url
         if headful:
             url += ("&" if "?" in url else "/?" if not url.endswith("/") else "?") + "headful=true"
@@ -43,6 +45,8 @@ class PoolSource:
         # starts one Chrome per connection, an undisconnected session keeps its Chrome and fills the pool (tests/test_pool_release.py).
         kw = dict(headless=True, verbose=False, browser_mode="custom", cdp_url=url,
                   create_isolated_context=True, cdp_cleanup_on_close=True)
+        if own_identity:
+            kw["user_agent"] = ""       # Crawl4AI's own switch: keep the browser's user agent and client hints
         if storage_state:
             kw["storage_state"] = storage_state
         return BrowserConfig(**kw)
@@ -51,8 +55,11 @@ class PoolSource:
 class LaunchSource:
     """Launch a Chromium of our own (library use, tests, and hosts with no pool)."""
 
-    def browser_config(self, storage_state: Optional[str] = None, headful: bool = False) -> BrowserConfig:
+    def browser_config(self, storage_state: Optional[str] = None, headful: bool = False,
+                       own_identity: bool = False) -> BrowserConfig:
         kw = dict(headless=not headful, verbose=False, browser_mode="dedicated")
+        if own_identity:
+            kw["user_agent"] = ""       # Crawl4AI's own switch: keep the browser's user agent and client hints
         if storage_state:
             kw["storage_state"] = storage_state
         return BrowserConfig(**kw)
@@ -164,7 +171,9 @@ class Registry:
             if pkey and pkey in self._profile_holders:
                 raise ProfileBusy(f"{site}/{identity} is held by another session")
             headful = (grant or {}).get("browser") == "headful"
-            crawler = AsyncWebCrawler(config=self.source.browser_config(headful=headful))
+            # Crawl4AI's fixed user agent names another version than the page can read, and a bot check compares the two.
+            own = bool(CHECK_ORIGINS & {o.rstrip("/") for o in (grant or {}).get("origins") or []})
+            crawler = AsyncWebCrawler(config=self.source.browser_config(headful=headful, own_identity=own))
             await crawler.start()
             sid = f"austringer-{uuid.uuid4().hex[:12]}"
             try:

@@ -25,5 +25,5 @@ First release. Drive tools matching Playwright MCP, page-to-markdown reading in 
 
 ### Fixed
 - A bot check in the live view: it is loaded again when a person takes over, a pass is recognised and stored, and the add-a-site page saves its address where its frame may load (`tests/test_bot_check.py`).
-- On a site with a bot check the browser sends its own requests, so the check sees one client; redirects are still checked at every hop (`tests/test_browser_fetch.py`).
+- On a site with a bot check the browser sends its own requests, so the check sees one client; redirects are still checked at every hop. The browser also keeps its own user agent and version there (`tests/test_browser_fetch.py`).
 - The README said the browser is not disguised. Crawl4AI's defaults hide that it is automated and send a fixed user agent; the documents now say so.
