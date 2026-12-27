@@ -107,6 +107,10 @@ async def evaluate(s, function: str, ref=None):
     if getattr(s, "human_typed", False):
         raise NotGranted("a person has had this page, and script could read what they typed; close the session and "
                          "open a new one (a completed sign-in is kept)")
+    if not s.page.url.startswith(("http://", "https://")):
+        # On a web page Chromium itself refuses a script's connection to an internal address, from a worker too, which
+        # the policy cannot see. An empty tab has no such rule (measured 27 December 2026, Chromium 1259).
+        raise NotGranted("page script runs on a web page only: go to an address first")
     target = await driver._locator(s, ref) if ref else s.page
     s.evaluated = True
     steplog.of(s).gap("page script is not recorded; a routine cannot replay it")

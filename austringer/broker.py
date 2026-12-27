@@ -161,6 +161,19 @@ def _control(page, spec: str):
     return page.get_by_role(role, name=name, exact=True)
 
 
+async def _fill(page, spec, value, bound_origin, mark=False):
+    """Type into one box, on the bound origin only. The vault read can take a minute and the page may have moved since
+    the first check, so the check is on the box's own document: if the page moves after it, the box is gone too."""
+    box = await _control(page, spec).element_handle(timeout=FORM_TIMEOUT_MS)
+    here = await box.evaluate("e => e.ownerDocument.location.origin")
+    if _norm_origin(here) != _norm_origin(bound_origin):
+        raise OriginMismatch(f"the page moved to {here} during the login, but this credential is bound to {bound_origin}")
+    if mark:
+        await box.evaluate(f"e => e.setAttribute('{driver.FILLED}', '')")
+    await box.fill(value, timeout=FORM_TIMEOUT_MS)
+    return box
+
+
 class Broker:
     def __init__(self, provider, approvals=None, audit: Optional[Audit] = None, code_provider=None):
         self.provider = provider
@@ -266,12 +279,13 @@ class Broker:
         self.audit.record(event="credential_used", outcome="read", **base_fields)
         log.debug("login attempt for %s on %s", site, page_origin)
         page = s.page
+        secret, ok = None, False
         try:
-            await _control(page, login["username"]).fill(creds["username"], timeout=FORM_TIMEOUT_MS)
+            await _fill(page, login["username"], creds["username"], cred["bound_origin"])
             if login.get("next"):       # a two-step sign-in: the password box appears after this button
                 await _control(page, login["next"]).click(timeout=FORM_TIMEOUT_MS)
                 await _control(page, login["password"]).wait_for(state="visible", timeout=FORM_TIMEOUT_MS)
-            await _control(page, login["password"]).fill(creds["password"], timeout=FORM_TIMEOUT_MS)
+            secret = await _fill(page, login["password"], creds["password"], cred["bound_origin"], mark=True)
             if login.get("code"):
                 code = creds.get("totp")
                 if not code and self.code_provider is not None:
@@ -280,16 +294,25 @@ class Broker:
                     self.audit.record(outcome="needs_human", reason="code", **base_fields)
                     return {"status": "needs_human", "reason": "code"}
                 scrubber.add(code)
-                await _control(page, login["code"]).fill(code, timeout=FORM_TIMEOUT_MS)
+                await _fill(page, login["code"], code, cred["bound_origin"])
             window = s.policy.login_window() if getattr(s, "policy", None) else _null()
             with window:
                 await _control(page, login["submit"]).click(timeout=FORM_TIMEOUT_MS)
                 await driver._settle(page)
                 ok = await self._marker_present(s.page, g.get("logged_in"), _marker_timeout_ms(g.get("logged_in")))
+        except OriginMismatch:
+            self.audit.record(outcome="origin_mismatch", **base_fields)
+            raise
         except PlaywrightError as e:
             self.audit.record(outcome="form_error", **base_fields)
             return {"status": "failed", "reason": scrubber.scrub("the login form could not be filled: "
                                                                  + str(e).splitlines()[0][:160])}
+        finally:
+            if secret is not None and not ok:       # a login that stopped leaves no password in the form
+                try:
+                    await secret.fill("", timeout=1000)
+                except PlaywrightError:
+                    pass                            # the page has moved on, and the box with it
         if ok:
             if s.site and s.identity:       # store now: a URL marker is true only on the landing page, not at close
                 await profiles.save_state(s, s.site, s.identity, getattr(s, "profiles_base", None))

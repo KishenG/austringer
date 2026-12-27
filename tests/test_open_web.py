@@ -49,6 +49,49 @@ async def call(mcp, tool, args):
         return str(e), True
 
 
+WORKER = """() => new Promise(done => {
+  const w = new Worker(URL.createObjectURL(new Blob([`const s = new WebSocket("ws://127.0.0.1:%d/");
+    s.onopen = () => postMessage("open"); s.onerror = () => postMessage("refused")`])));
+  w.onmessage = e => done(e.data); setTimeout(() => done("timeout"), 5000)})"""
+
+
+async def internal_websockets(mcp, rt):
+    """WebSockets to an internal address: the page's go through the policy, a worker's only through Chromium's own rule."""
+    from aiohttp import web
+    reached = []
+
+    async def ws(request):
+        w = web.WebSocketResponse()
+        await w.prepare(request)
+        reached.append(request.path)
+        return w
+    app = web.Application()
+    app.router.add_get("/", ws)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    site = web.TCPSite(runner, "127.0.0.1", 0)
+    await site.start()
+    port = site._server.sockets[0].getsockname()[1]
+    out, err = await call(mcp, "browser_session_open", {"site": "web", "session": "s1"})
+    s = next(x for x in rt.registry.list() if x.name == "s1")
+    s.policy.allow_loopback = False                 # as in real use
+
+    async def fake(route):
+        await route.fulfill(status=200, content_type="text/html", body="<p>a public page")
+    await s.context.route("https://public.example/**", fake)
+    await s.page.goto("https://public.example/")
+    out, err = await call(mcp, "browser_evaluate", {"session": "s1", "function": WORKER % port})
+    check("O7a a worker on a public page cannot reach an internal address", "refused" in out and not reached, (out, reached))
+    for host in ("127.0.0.1", "localhost"):
+        await call(mcp, "browser_evaluate", {"session": "s1", "function": """() => new Promise(done => {
+            const s = new WebSocket("ws://%s:%d/"); s.onmessage = s.onclose = s.onerror = () => done(1)})""" % (host, port)})
+        check(f"O7b nor can the page, by {host}", not reached and any(r["method"] == "WS" and host in r["url"] for r in s.refusals), s.refusals[-1:])
+    await s.page.goto("about:blank")
+    out, err = await call(mcp, "browser_evaluate", {"session": "s1", "function": WORKER % port})
+    check("O7c no script runs in an empty tab, where Chromium has no such rule", err and not reached, (out, reached))
+    await runner.cleanup()
+
+
 async def main():
     # -- grant ----------------------------------------------------------------------------
     g = parse_grant(dict(OPEN))
@@ -116,6 +159,7 @@ async def main():
         out, err = await call(mcp, tool, args)
         check(f"O5 {tool} refuses on an open-web session", err and "open" in out.lower(), out)
 
+    await internal_websockets(mcp, rt)
     await call(mcp, "browser_session_close", {"session": "s1"})
     await call(mcp, "browser_session_close", {"session": "s2"})
     stored = [os.path.join(r, f) for r, _, fs in os.walk(profiles) for f in fs]

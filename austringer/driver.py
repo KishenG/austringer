@@ -390,12 +390,16 @@ async def tabs(s, action: str = "list", index: Optional[int] = None):
     return out
 
 
+FILLED = "data-austringer-filled"       # on a box that holds a password from the vault
+
+
 async def screenshot(s, full_page: bool = False) -> bytes:
     """PNG bytes. Password inputs are hidden during the capture: typed values have been seen
-    leaking through screenshots in other tools."""
+    leaking through screenshots in other tools. So is the box the broker filled, which a page's "show password"
+    button turns into plain text."""
     _guard(s)
     return await s.page.screenshot(type="png", full_page=full_page,
-                                   style="input[type=password]{visibility:hidden !important}")
+                                   style=f"input[type=password],[{FILLED}]{{visibility:hidden !important}}")
 
 
 async def find(s, text: str, limit: int = 50):
