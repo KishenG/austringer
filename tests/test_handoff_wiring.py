@@ -80,7 +80,13 @@ async def main():
     check("W2 the live view link is on the approve page's own address",
           rt.handoff is not None and rt.handoff.base_url == rt.approvals.base_url)
     results = {}
-    await cli._serve(FakeServer(port, rt, results), rt)
+    closed = []
+
+    async def close_all():
+        closed.append(True)
+    rt.registry.close_all = close_all
+    await cli._serve(FakeServer(port, rt, results).serve, rt)
+    check("W11 sessions are closed, so their state is saved, when the server stops", closed == [True], closed)
     t = results.get("ticket", {})
     check("W3 the link carries a one-time token and a 600 s expiry",
           t.get("view", "").startswith(f"http://127.0.0.1:{port}/v/") and t.get("expires_in_s") == 600, t)
@@ -93,9 +99,9 @@ async def main():
     check("W9 the approve page is still served on the same port",
           results.get("approve-good") == 200 and results.get("approve-none") == 403, results)
 
-    del os.environ["AUSTRINGER_CRED_COMMAND"]
+    del os.environ["AUSTRINGER_CRED_COMMAND"], os.environ["AUSTRINGER_APPROVER_LOGIN"]
     rt2 = cli.make_runtime(cli.build_parser().parse_args(["--stdio"]))
-    check("W10 with no credential command there is no hand login (fails closed)", rt2.handoff is None)
+    check("W10 with no credential command and no approver there is no hand login (fails closed)", rt2.handoff is None)
     done()
 
 

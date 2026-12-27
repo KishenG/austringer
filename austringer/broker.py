@@ -6,12 +6,17 @@ on a page whose origin equals the credential's bound origin, and (when approvals
 after a human has approved this login.
 """
 import asyncio
+import base64
+import hmac
 import json
 import logging
+import struct
 import subprocess
+import time
 from typing import Optional
 from urllib.parse import urlsplit
 
+import yaml
 from playwright.async_api import Error as PlaywrightError
 
 from austringer import driver, profiles
@@ -64,6 +69,41 @@ class EnvProvider:
             return dict(self.creds[ref])
         except KeyError:
             raise ProviderError(f"no credential for reference {ref!r}")
+
+
+class FileProvider:
+    """Credentials from a YAML file of the owner's: `<ref>: {username, password, totp_secret}`. Read at each login, so an
+    edit needs no restart. It has no allow-list of its own: a login is approved each time, or for a site for 12 hours."""
+
+    def __init__(self, path: str):
+        self.path = path
+
+    async def get(self, ref: str) -> dict:
+        try:
+            with open(self.path, encoding="utf-8") as f:
+                entry = (yaml.safe_load(f) or {}).get(ref)
+        except (OSError, ValueError, yaml.YAMLError, AttributeError) as e:     # its text could hold a value: tell only the type
+            raise ProviderError(f"the credentials file could not be read ({type(e).__name__})") from None
+        if not isinstance(entry, dict):
+            raise ProviderError(f"the credentials file has no entry {ref!r}")
+        if not all(isinstance(entry.get(k), str) and entry[k] for k in ("username", "password")):
+            raise ProviderError(f"the entry {ref!r} needs a username and a password, each in quotes")
+        out = {"username": entry["username"], "password": entry["password"]}
+        if entry.get("totp_secret"):
+            try:
+                out["totp"] = totp(str(entry["totp_secret"]))
+            except ValueError:
+                raise ProviderError(f"the totp_secret of {ref!r} is not a base32 setup key") from None
+        return out
+
+
+def totp(secret: str, now: Optional[float] = None) -> str:
+    """The six-digit code of RFC 6238 with the settings every authenticator app assumes: SHA-1, 30 seconds."""
+    key = "".join(secret.split()).replace("-", "").upper()
+    raw = base64.b32decode(key + "=" * (-len(key) % 8))
+    mac = hmac.new(raw, struct.pack(">Q", int(time.time() if now is None else now) // 30), "sha1").digest()
+    at = mac[-1] & 15
+    return f"{(struct.unpack('>I', mac[at:at + 4])[0] & 0x7FFFFFFF) % 10 ** 6:06d}"
 
 
 class ExecProvider:
@@ -119,6 +159,19 @@ def _as_grant(grant):
 def _control(page, spec: str):
     role, _, name = spec.partition(":")
     return page.get_by_role(role, name=name, exact=True)
+
+
+async def _fill(page, spec, value, bound_origin, mark=False):
+    """Type into one box, on the bound origin only. The vault read can take a minute and the page may have moved since
+    the first check, so the check is on the box's own document: if the page moves after it, the box is gone too."""
+    box = await _control(page, spec).element_handle(timeout=FORM_TIMEOUT_MS)
+    here = await box.evaluate("e => e.ownerDocument.location.origin")
+    if _norm_origin(here) != _norm_origin(bound_origin):
+        raise OriginMismatch(f"the page moved to {here} during the login, but this credential is bound to {bound_origin}")
+    if mark:
+        await box.evaluate(f"e => e.setAttribute('{driver.FILLED}', '')")
+    await box.fill(value, timeout=FORM_TIMEOUT_MS)
+    return box
 
 
 class Broker:
@@ -226,12 +279,13 @@ class Broker:
         self.audit.record(event="credential_used", outcome="read", **base_fields)
         log.debug("login attempt for %s on %s", site, page_origin)
         page = s.page
+        secret, ok = None, False
         try:
-            await _control(page, login["username"]).fill(creds["username"], timeout=FORM_TIMEOUT_MS)
+            await _fill(page, login["username"], creds["username"], cred["bound_origin"])
             if login.get("next"):       # a two-step sign-in: the password box appears after this button
                 await _control(page, login["next"]).click(timeout=FORM_TIMEOUT_MS)
                 await _control(page, login["password"]).wait_for(state="visible", timeout=FORM_TIMEOUT_MS)
-            await _control(page, login["password"]).fill(creds["password"], timeout=FORM_TIMEOUT_MS)
+            secret = await _fill(page, login["password"], creds["password"], cred["bound_origin"], mark=True)
             if login.get("code"):
                 code = creds.get("totp")
                 if not code and self.code_provider is not None:
@@ -240,16 +294,25 @@ class Broker:
                     self.audit.record(outcome="needs_human", reason="code", **base_fields)
                     return {"status": "needs_human", "reason": "code"}
                 scrubber.add(code)
-                await _control(page, login["code"]).fill(code, timeout=FORM_TIMEOUT_MS)
+                await _fill(page, login["code"], code, cred["bound_origin"])
             window = s.policy.login_window() if getattr(s, "policy", None) else _null()
             with window:
                 await _control(page, login["submit"]).click(timeout=FORM_TIMEOUT_MS)
                 await driver._settle(page)
                 ok = await self._marker_present(s.page, g.get("logged_in"), _marker_timeout_ms(g.get("logged_in")))
+        except OriginMismatch:
+            self.audit.record(outcome="origin_mismatch", **base_fields)
+            raise
         except PlaywrightError as e:
             self.audit.record(outcome="form_error", **base_fields)
             return {"status": "failed", "reason": scrubber.scrub("the login form could not be filled: "
                                                                  + str(e).splitlines()[0][:160])}
+        finally:
+            if secret is not None and not ok:       # a login that stopped leaves no password in the form
+                try:
+                    await secret.fill("", timeout=1000)
+                except PlaywrightError:
+                    pass                            # the page has moved on, and the box with it
         if ok:
             if s.site and s.identity:       # store now: a URL marker is true only on the landing page, not at close
                 await profiles.save_state(s, s.site, s.identity, getattr(s, "profiles_base", None))

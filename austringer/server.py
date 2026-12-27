@@ -22,7 +22,7 @@ from mcp_types import ToolAnnotations
 from austringer import ATTRIBUTION, __version__, devtools, driver, policy, reader, records, routines, steplog
 from austringer.audit import Audit
 from austringer.broker import Broker, OriginMismatch
-from austringer.registry import BrowserAway, CapExceeded, ProfileBusy, Registry, SessionNotFound
+from austringer.registry import BrowserAway, CapExceeded, ProfileBusy, Registry, SessionInUse, SessionNotFound
 from austringer.scrub import scrubber
 from austringer.sites import GrantError, load_grant, require_terms
 from austringer.window import WindowError
@@ -61,7 +61,7 @@ class ToolNotAllowed(Exception):
 
 
 FRIENDLY = (ToolNotAllowed, driver.RefOnly, driver.StaleRef, driver.DialogPending, driver.HumanInControl, driver.UploadRefused,
-            policy.Refused, driver.NoMatch, devtools.NotGranted, routines.RoutineError, OriginMismatch, CapExceeded, ProfileBusy, SessionNotFound, GrantError, reader.ReadFailed,
+            policy.Refused, driver.NoMatch, devtools.NotGranted, routines.RoutineError, OriginMismatch, CapExceeded, ProfileBusy, SessionInUse, SessionNotFound, GrantError, reader.ReadFailed,
             BrowserAway, WindowError)
 
 

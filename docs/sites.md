@@ -1,6 +1,6 @@
 # Site grants
 
-A site is enabled by a folder `sites/<site>/` holding two files: `site.yaml` (what the browser may reach and how to sign in) and `TERMS.md` (a record that the owner read the site's terms and allowed use). A grant holds no secret. The shipped `sites/` directory is empty. Runtime options are in [configuration.md](configuration.md).
+A site is enabled by a folder `sites/<site>/` holding two files: `site.yaml` (what the browser may reach and how to sign in) and `TERMS.md` (a record that the owner read the site's terms and allowed use). A grant holds no secret. Runtime options are in [configuration.md](configuration.md).
 
 ## site.yaml keys
 
@@ -13,7 +13,7 @@ The file must be a mapping. Unknown keys are ignored by `parse_grant`. The folde
 | `subresource_origins` | list | `[]` | Extra origins allowed for scripts, images, styles and similar loads, but never as a top-level navigation and never for non-GET requests. |
 | `mode` | string | `read` | Only `read` is accepted, else `only mode: read exists in version 0.1`. |
 | `allow_post` | list of regex strings | `[]` | A POST is allowed to a listed page origin (not a sub-resource origin) when any pattern is found in the URL by `re.search`. Compiled when a session opens; a bad regex fails there, not at parse. |
-| `credential` | mapping | none | `ref` and `bound_origin`, both required: `credential needs ref and bound_origin`. `ref` is the name passed to the credential command. `bound_origin` is the only origin the login is filled on. `username` or `password` keys are refused: `a grant holds a credential reference, never the value`. |
+| `credential` | mapping | none | `ref` and `bound_origin`, both required: `credential needs ref and bound_origin`. `ref` names an entry of the credentials file, or is passed to the credential command. `bound_origin` is the only origin the login is filled on. `username` or `password` keys are refused: `a grant holds a credential reference, never the value`. |
 | `login` | mapping | none | Form controls, each written `role:accessible name` (for example `textbox:Username`), matched with Playwright `get_by_role(role, name=..., exact=True)`. Keys read by the broker: `username`, `password`, `submit` (used), `next` (button clicked after the username in a two-step form), `code` (field for a one-time code). Not validated at parse time; a missing key fails when a login runs. |
 | `logged_in` | mapping | none | Marker that shows the session is signed in: `text` (page text present) or `url_contains` (substring of the page URL); `text` is tried first. Optional `wait_s`, seconds to wait for the marker after submit: a number above 0, else `logged_in.wait_s is a number of seconds above 0`. The wait is 10 s when absent and capped at 120 s. A session that closes with the marker present saves its state. |
 | `code_from` | mapping | none | One-time code from mail: `mail_sender` (required for use), `within_seconds` (default 300), `pattern` (regex, default `\b(\d{6})\b`). Needs `AUSTRINGER_MAIL_COMMAND`. Not validated at parse time. |
@@ -134,7 +134,7 @@ min_interval_seconds: 2
 - Decision: allowed
 ```
 
-With a signing-in site, add keys like these (the fixture in `tests/fixture_site.py` serves a login page of this shape; the `credential.ref` is the item name your credential command understands):
+With a signing-in site, add keys like these (the fixture in `tests/fixture_site.py` serves a login page of this shape; the `credential.ref` is an entry of your credentials file, or the item name your credential command understands):
 
 ```yaml
 origins: ["http://127.0.0.1:8000"]
@@ -143,6 +143,6 @@ login: {username: "textbox:Username", password: "textbox:Password", submit: "but
 logged_in: {text: "Sign out"}
 ```
 
-Then an agent calls `browser_session_open` with `site: example`, reads with `browser_navigate` and `browser_read`, and closes with `browser_session_close`. A grant for a login needs `AUSTRINGER_CRED_COMMAND` set (see configuration.md).
+Then an agent calls `browser_session_open` with `site: example`, reads with `browser_navigate` and `browser_read`, and closes with `browser_session_close`. A grant for a login needs a credentials file or a credential command (see configuration.md).
 
 Sources: `austringer/sites.py`, `tests/sitefix.py`, `tests/fixture_site.py`, `austringer/server.py`.

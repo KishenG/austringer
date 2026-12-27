@@ -24,6 +24,10 @@ class CapExceeded(Exception):
     """A session cap (total, per agent, or memory) would be exceeded."""
 
 
+class SessionInUse(Exception):
+    """The session name is taken by a session on another site."""
+
+
 class ProfileBusy(Exception):
     """The site profile is held by another session; one session per (site, identity)."""
 
@@ -218,8 +222,12 @@ class Registry:
     # -- lifecycle -------------------------------------------------------------------------
     async def open(self, namespace, name="main", site=None, identity=None, grant=None) -> Session:
         async with self._lock:
-            if (namespace, name) in self._sessions:
-                return self._sessions[(namespace, name)]
+            held = self._sessions.get((namespace, name))
+            if held is not None:
+                if (held.site, held.identity) != (site, identity):     # never another site's page under this site's rules
+                    raise SessionInUse(f"session {name!r} is open on {held.site or 'no site'}: close it, or open this one "
+                                       "under another session name")
+                return held
             if len(self._sessions) >= self.max_total:
                 raise CapExceeded(f"{self.max_total} sessions are already open")
             if len(self.list(namespace)) >= self.max_per_agent:

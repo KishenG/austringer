@@ -4,7 +4,7 @@ import sys
 from chrome import start_chrome
 from fixture_site import serve, USER, PASSWORD
 from tharness import check, done
-from austringer.registry import Registry, PoolSource, CapExceeded, ProfileBusy
+from austringer.registry import Registry, PoolSource, CapExceeded, ProfileBusy, SessionInUse
 
 URL = "http://127.0.0.1:9401"
 
@@ -50,6 +50,15 @@ async def main():
     except ProfileBusy:
         busy = True
     check("I6 one session per site and identity", busy)
+    held = await reg2.open("agent-a", "main", site="portal-a", identity="user-a")
+    check("I6b the same site under the same name is the same session", held is reg2.get("agent-a", "main"))
+    for site, identity in (("web", None), ("portal-a", "user-b")):
+        try:
+            await reg2.open("agent-a", "main", site=site, identity=identity)
+            other = ""
+        except SessionInUse as e:
+            other = str(e)
+        check(f"I6c a name in use is not handed over to {site}/{identity}", "portal-a" in other, other)
     await reg2.close("agent-a", "main")
     await reg2.open("agent-b", "main", site="portal-a", identity="user-a")
     check("I7 closing releases the profile", True)

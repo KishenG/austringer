@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "austringer"
 version = "0.1.0"
 description = "Drive a logged-in browser and read the page as markdown, in one session, for AI agents."
-readme = "README.md"
+readme = "docs/pypi.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 authors = [{ name = "KishenG" }]
@@ -18,9 +18,10 @@ classifiers = [
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
   "Topic :: Internet :: WWW/HTTP :: Browsers",
 ]
-requires-python = ">=3.11"
+requires-python = ">=3.11,<3.15"     # 3.15: a dependency has no build for it yet
 dependencies = [
   "crawl4ai==0.9.7",
   "playwright==1.66.1",
@@ -39,3 +40,6 @@ austringer = "austringer.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["austringer*"]
+
+[tool.setuptools.package-data]
+austringer = ["templates/*", "templates/example/*"]

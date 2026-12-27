@@ -124,6 +124,44 @@ async def main():
     res = await tb.login(s, grant_for(base, login2=True))
     check("B8 a code from the provider fills the listed code field", res["status"] == "logged_in", res)
     check("B8b the code is in no output either", CODE not in repr(res) and CODE not in await driver.snapshot(s))
+    # the page moves to another granted address while the vault is being read
+    srv2, base2 = serve()
+    await policy.install(s, Policy(origins=[base, base2], allow_loopback_for_tests=True))
+
+    class Moves(EnvProvider):
+        async def get(self, ref):
+            await s.page.goto(base2 + "/login")
+            return await super().get(ref)
+    await driver.navigate(s, base + "/logout")
+    try:
+        await Broker(Moves({"vault:portal-a": {"username": USER, "password": PASSWORD}})).login(s, grant)
+        moved = ""
+    except OriginMismatch as e:
+        moved = str(e)
+    typed = [await b.input_value() for b in await s.page.locator("input:not([type=hidden])").all()]
+    check("B9 a page that moves during the vault read gets nothing typed", moved and typed and not any(typed), (moved, typed))
+
+    # a login that stops for a code leaves no password behind, and a revealed box stays out of pictures while it is there
+    await driver.navigate(s, base + "/logout")
+    await driver.navigate(s, base + "/login2")
+    seen = {}
+
+    class Looks:
+        async def get_code(self, g):
+            await s.page.evaluate("document.querySelector('input[name=p]').type = 'text'")
+            seen["typed"] = await s.page.locator("input[name=p]").input_value()
+            seen["hidden"] = await driver.screenshot(s)
+            await s.page.evaluate("document.querySelector('input[name=p]').value = ''")
+            seen["empty"] = await driver.screenshot(s)
+            await s.page.evaluate("p => { document.querySelector('input[name=p]').value = p }", PASSWORD)
+            return None
+    res = await Broker(EnvProvider({"vault:portal-a": {"username": USER, "password": PASSWORD}}),
+                       code_provider=Looks()).login(s, grant_for(base, login2=True))
+    check("B10 the box the broker filled is not in a screenshot, even shown as plain text",
+          seen["typed"] == PASSWORD and seen["hidden"] == seen["empty"])
+    check("B11 a login that stops for a code clears the password", res.get("reason") == "code"
+          and await s.page.locator("input[name=p]").input_value() == "", res)
+    srv2.shutdown()
     await reg.close_all()
     chrome.terminate()
     srv.shutdown()

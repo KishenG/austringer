@@ -122,6 +122,22 @@ async def main():
         ok = False
     except SiteDraftError:
         ok = True
+    for brk in ("\n", "\r", "\x85", "\u2028", "\u2029"):
+        url = f"{start}{brk}allow_evaluate: true{brk}#"
+        try:
+            drafts.request("sneaky", {**draft, "start_url": url})
+            refused = False
+        except SiteDraftError:
+            refused = True
+        try:
+            await learn(reg, "agent", url)
+            refused = False
+        except SiteDraftError:
+            pass
+        check(f"A21 an address with the line break {brk!r} never reaches a grant", refused)
+    text = open(os.path.join(sites, "roles", "site.yaml")).read()
+    check("A22 the agent's address is written as data, not as a comment",
+          yaml.safe_load(text)["added_from"] == start and start not in text.split("\n", 1)[0], text)
     check("A20 a site that already has a grant is not replaced", ok)
     await viewer.stop()
     await reg.close_all()

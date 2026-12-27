@@ -1,4 +1,4 @@
-"""Live view for a hand login: one page, from a phone, over the tailnet, behind a one-time token.
+"""Live view for a hand login: one page, from a phone, behind a one-time token.
 
 Built on the browser's own protocol: `Page.startScreencast` for frames, `Input.dispatchMouseEvent`,
 `Input.dispatchKeyEvent` and `Input.insertText` for input, through a CDP session on the one page.
@@ -29,7 +29,7 @@ from typing import Optional
 
 from aiohttp import ClientError, ClientSession, WSMsgType, web
 
-from austringer.approval import Approvals, _authorised, add_routes as add_approval_routes
+from austringer.approval import Approvals, protect, refusal, add_routes as add_approval_routes
 from austringer.handoff import Handoff, HandoffError
 
 log = logging.getLogger("austringer.viewer")
@@ -48,7 +48,7 @@ KEYS = {  # key -> (code, windowsVirtualKeyCode, text)
 
 PAGE = """<!doctype html><meta charset=utf-8>
 <meta name=viewport content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<meta name=referrer content=no-referrer><title>Austringer live view</title>
+<title>Austringer live view</title>
 <style>
 html,body{margin:0;height:100%;background:#111;color:#eee;font:16px system-ui;overflow:hidden}
 #bar{display:flex;gap:.5rem;align-items:center;padding:.4rem .6rem;background:#222}
@@ -113,7 +113,7 @@ document.getElementById('done').onclick = async () => { doneSent = true; st.text
 # The phone lays this page out 520 wide, because Chrome's window is no narrower than 500; noVNC then sizes the screen to it.
 WINDOW_PAGE = """<!doctype html><meta charset=utf-8>
 <meta name=viewport content="width=520,maximum-scale=1,user-scalable=no">
-<meta name=referrer content=no-referrer><title>Austringer live view</title>
+<title>Austringer live view</title>
 <style>
 html,body{margin:0;height:100%;background:#111;color:#eee;font:20px system-ui;overflow:hidden}
 #bar{display:flex;gap:.5rem;align-items:center;padding:.4rem .6rem;height:3rem;box-sizing:border-box;background:#222}
@@ -144,7 +144,7 @@ $('done').onclick = async () => { doneSent = true; st.textContent = 'finishing';
 
 
 COOKIE_PAGE = """<!doctype html><meta charset=utf-8>
-<meta name=viewport content="width=device-width,initial-scale=1"><meta name=referrer content=no-referrer>
+<meta name=viewport content="width=device-width,initial-scale=1">
 <title>Austringer: session for {site}</title>
 <style>body{{margin:0;padding:1rem;background:#111;color:#eee;font:16px system-ui}}textarea{{width:100%;height:8rem;
 font:14px monospace}}button{{font:inherit;padding:.6rem 1rem;border:0;border-radius:6px;background:#2e7d32;color:#fff}}
@@ -156,7 +156,7 @@ Cookies), or the whole Cookie header of a request, and paste it here. Only the c
 
 
 SITE_PAGE = """<!doctype html><meta charset=utf-8>
-<meta name=viewport content="width=device-width,initial-scale=1"><meta name=referrer content=no-referrer>
+<meta name=viewport content="width=device-width,initial-scale=1">
 <title>Austringer: add {site}</title>
 <style>body{{margin:0;padding:1rem;background:#111;color:#eee;font:16px system-ui}}input[type=text]{{width:100%;
 font:inherit;padding:.4rem}}label{{display:block;margin:.3rem 0}}code{{word-break:break-all}}
@@ -198,36 +198,43 @@ class Viewer:
             self.app.router.add_get("/s/{token}", self._site_page)
             self.app.router.add_post("/s/{token}", self._site_save)
         if approvals is not None:
+            protect(self.app, lambda: approvals.base_url)
             add_approval_routes(self.app, approvals)
+            if approvals.gate is not None:
+                approvals.gate.live = self._live
 
     async def start(self):
         self._runner = web.AppRunner(self.app, access_log=None)
         await self._runner.setup()
         await web.TCPSite(self._runner, self.host, self.port).start()
+        self.port = self._runner.addresses[0][1]        # the real one, when asked for any free port
+        if self.approvals is not None and self.approvals.gate is not None:
+            self.approvals.gate.port = self.port
 
     async def stop(self):
         if self._runner:
             await self._runner.cleanup()
 
-    @staticmethod
-    def _headers():
-        return {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
+    def _live(self, path):
+        _, kind, token = path.split("/")
+        if kind == "v":
+            return self.handoff is not None and self.handoff.valid(token)
+        holder = {"a": self.approvals, "c": self.cookies, "s": self.site_drafts}[kind]
+        return holder is not None and holder.pending(token) is not None
 
     def _refused(self, request):
-        """The live view answers only to the approver's own tailnet identity, as the approve page does."""
+        """The live view answers only to the approver, as the approve page does."""
         if self.approvals is None:
             return None
-        why = _authorised(self.approvals, request)
-        return web.Response(status=403, text=why, headers=self._headers()) if why else None
+        return refusal(self.approvals, request)
 
     async def _page(self, request):
         if (r := self._refused(request)) is not None:
             return r
         if not self.handoff.valid(request.match_info["token"]):
-            return web.Response(status=404, text="This link is unknown, used or expired.", headers=self._headers())
+            return web.Response(status=404, text="This link is unknown, used or expired.")
         s = self.handoff.session_for(request.match_info["token"])
-        return web.Response(text=PAGE if s.window is None else WINDOW_PAGE, content_type="text/html",
-                            headers=self._headers())
+        return web.Response(text=PAGE if s.window is None else WINDOW_PAGE, content_type="text/html")
 
     def _window(self, request):
         """The plain window behind this link, or None."""
@@ -241,14 +248,14 @@ class Viewer:
         _, window = self._window(request)
         name = request.match_info["file"]
         if window is None or not name.endswith(".js") or ".." in name:
-            return web.Response(status=404, headers=self._headers())
+            return web.Response(status=404)
         try:
             async with ClientSession() as http, http.get(f"{window.novnc}/{name}") as up:
                 if up.status != 200:
-                    return web.Response(status=404, headers=self._headers())
-                return web.Response(body=await up.read(), content_type="text/javascript", headers=self._headers())
+                    return web.Response(status=404)
+                return web.Response(body=await up.read(), content_type="text/javascript")
         except ClientError:
-            return web.Response(status=502, text="the window service did not answer", headers=self._headers())
+            return web.Response(status=502, text="the window service did not answer")
 
     async def _screen(self, request):
         """The window's screen, passed through while the link lives. What the person does is not read or counted."""
@@ -257,7 +264,7 @@ class Viewer:
         token = request.match_info["token"]
         s, window = self._window(request)
         if window is None:
-            return web.Response(status=404, text=ENDED, headers=self._headers())
+            return web.Response(status=404, text=ENDED)
         ws = web.WebSocketResponse(heartbeat=20, compress=False, max_msg_size=0)
         await ws.prepare(request)
         started = time.monotonic()
@@ -295,10 +302,10 @@ class Viewer:
             return r if self.approvals is not None else web.Response(status=403, text="no approver is configured")
         grant = self.cookies.pending(request.match_info["token"])
         if grant is None:
-            return web.Response(status=404, text="This link is unknown, used or expired.", headers=self._headers())
+            return web.Response(status=404, text="This link is unknown, used or expired.")
         names = ", ".join(html.escape(c["name"]) for c in grant.session_cookies)
         body = COOKIE_PAGE.format(site=html.escape(grant.site), names=names)
-        return web.Response(text=body, content_type="text/html", headers=self._headers())
+        return web.Response(text=body, content_type="text/html")
 
     async def _cookie_save(self, request):
         if self.approvals is None or (r := self._refused(request)) is not None:
@@ -306,18 +313,17 @@ class Viewer:
         from austringer.cookies import CookieError
         token = request.match_info["token"]
         if self.cookies.pending(token) is None:
-            return web.Response(status=404, text="This link is unknown, used or expired.", headers=self._headers())
+            return web.Response(status=404, text="This link is unknown, used or expired.")
         form = await request.post()
         try:
             n = self.cookies.accept(token, str(form.get("cookie", "")))
         except CookieError as e:
-            return web.Response(status=400, text=f"Not saved: {e}. Go back and paste again.", headers=self._headers())
-        return web.Response(text=f"Saved {n} cookie{'s' if n != 1 else ''}. You can close this page.",
-                            headers=self._headers())
+            return web.Response(status=400, text=f"Not saved: {e}. Go back and paste again.")
+        return web.Response(text=f"Saved {n} cookie{'s' if n != 1 else ''}. You can close this page.")
 
     def _gate(self, request):
         if self.approvals is None:
-            return web.Response(status=403, text="no approver is configured", headers=self._headers())
+            return web.Response(status=403, text="no approver is configured")
         return self._refused(request)
 
     async def _site_page(self, request):
@@ -325,7 +331,7 @@ class Viewer:
             return r
         t = self.site_drafts.pending(request.match_info["token"])
         if t is None:
-            return web.Response(status=404, text="This link is unknown, used or expired.", headers=self._headers())
+            return web.Response(status=404, text="This link is unknown, used or expired.")
         d = t["draft"]
 
         def box(origin, note, ticked):
@@ -342,7 +348,7 @@ class Viewer:
                  for x in d["third_party"]] or ["<p>None seen.</p>"]
         body = SITE_PAGE.format(site=html.escape(t["site"]), start=html.escape(d["start_url"]), own="".join(own),
                                 third="".join(third), terms=start)
-        return web.Response(text=body, content_type="text/html", headers=self._headers())
+        return web.Response(text=body, content_type="text/html")
 
     async def _site_save(self, request):
         if (r := self._gate(request)) is not None:
@@ -350,16 +356,15 @@ class Viewer:
         from austringer.addsite import SiteDraftError
         token = request.match_info["token"]
         if self.site_drafts.pending(token) is None:
-            return web.Response(status=404, text="This link is unknown, used or expired.", headers=self._headers())
+            return web.Response(status=404, text="This link is unknown, used or expired.")
         form = await request.post()
         try:
             site = self.site_drafts.accept(token, [str(v) for v in form.getall("origin", [])],
                                            str(form.get("terms_url", "")), form.get("accept") == "yes",
                                            str(form.get("marker", "")))
         except SiteDraftError as e:
-            return web.Response(status=400, text=f"Not added: {e}. Go back and try again.", headers=self._headers())
-        return web.Response(text=f"Added {site}. The agent can open it now. You can close this page.",
-                            headers=self._headers())
+            return web.Response(status=400, text=f"Not added: {e}. Go back and try again.")
+        return web.Response(text=f"Added {site}. The agent can open it now. You can close this page.")
 
     async def _done(self, request):
         if (r := self._refused(request)) is not None:
@@ -367,8 +372,8 @@ class Viewer:
         try:
             res = await self.handoff.complete(request.match_info["token"])
         except HandoffError as e:
-            return web.Response(status=400, text=str(e), headers=self._headers())
-        return web.Response(text="Done: " + res["status"].replace("_", " "), headers=self._headers())
+            return web.Response(status=400, text=str(e))
+        return web.Response(text="Done: " + res["status"].replace("_", " "))
 
     async def _ws(self, request):
         if (r := self._refused(request)) is not None:

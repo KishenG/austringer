@@ -1,0 +1,123 @@
+# Runs when the maintainer publishes a release on GitHub, and on nothing else. The release tag must be the version in
+# pyproject.toml. Everything is built and installed on clean machines first (package.yml); then the images go to GitHub's
+# registry, each one the very image that was just installed and used, then the Python package to PyPI. PyPI comes last,
+# and only once anyone can pull the images, because a version there can never be replaced.
+name: release
+on:
+  release:
+    types: [published]
+permissions:
+  contents: read
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: v
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml)"
+          [ "$TAG" = "v$version" ] || { echo "the tag is $TAG but pyproject.toml says $version"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  check:
+    needs: version
+    uses: ./.github/workflows/package.yml
+
+  images:
+    needs: [version, check]
+    strategy:
+      matrix:
+        include:
+          - { os: ubuntu-latest, arch: amd64 }
+          - { os: ubuntu-24.04-arm, arch: arm64 }
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      packages: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build, install and use
+        run: |
+          docker build --build-arg GIT_REV="$GITHUB_SHA" -t "ghcr.io/kisheng/austringer:$VERSION" .
+          docker build -t "ghcr.io/kisheng/austringer-window:$VERSION" window
+          sh scripts/docker_check.sh "ghcr.io/kisheng/austringer:$VERSION" "$RUNNER_TEMP/try"
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Push the same images
+        run: |
+          for name in ghcr.io/kisheng/austringer ghcr.io/kisheng/austringer-window; do
+            docker tag "$name:$VERSION" "$name:$VERSION-$ARCH"
+            docker push "$name:$VERSION-$ARCH"
+          done
+
+  tags:
+    needs: [version, images]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: One name for both processors
+        run: |
+          latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name || true)"   # none yet: a pre-release
+          for image in austringer austringer-window; do
+            name="ghcr.io/kisheng/$image"
+            docker buildx imagetools create -t "$name:$VERSION" "$name:$VERSION-amd64" "$name:$VERSION-arm64"
+            if [ "$latest" = "v$VERSION" ]; then docker buildx imagetools create -t "$name:latest" "$name:$VERSION"; fi
+          done
+
+  public:
+    # GitHub makes a new image private, and only the owner can change that, in each package's settings. This waits for it.
+    needs: [version, tags]
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - name: Anyone can pull both images
+        run: |
+          for image in austringer austringer-window; do
+            n=0
+            until docker manifest inspect "ghcr.io/kisheng/$image:$VERSION" > /dev/null 2>&1; do
+              n=$((n + 1))
+              [ "$n" -le 60 ] || { echo "$image is still private: make it public, then re-run this job"; exit 1; }
+              echo "waiting: make https://github.com/users/KishenG/packages/container/$image/settings public"
+              sleep 30
+            done
+          done
+          docker run --rm "ghcr.io/kisheng/austringer:$VERSION" --version
+
+  pypi:
+    needs: public
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/austringer/
+    permissions:
+      id-token: write           # PyPI trusted publishing: no password or token is stored
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          skip-existing: true     # so a run that stopped between the two files can be run again

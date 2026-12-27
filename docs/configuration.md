@@ -4,6 +4,8 @@ How to run Austringer: flags, environment variables, `agents.yaml`, the credenti
 
 ## Command-line flags
 
+Setup commands (`austringer init`, `add-agent`, `password`, `install-browser`) are in [install.md](install.md); each has `--help`. The rest of this page is about the server.
+
 With neither `--stdio` nor `--http` the command prints help and exits 2.
 
 | Flag | Default | Meaning |
@@ -11,6 +13,7 @@ With neither `--stdio` nor `--http` the command prints help and exits 2.
 | `--version` | | Print the version and exit. |
 | `--stdio` | | Serve MCP on stdin and stdout. Mutually exclusive with `--http`. |
 | `--http HOST:PORT` | | Serve streamable HTTP at `/mcp`. Needs `--agents`; without it the server prints an error and exits 2. A missing host means `127.0.0.1`. |
+| `--home DIR` | | A folder made by `austringer init`. Fills in every path below that is not set by a flag or variable. |
 | `--sites DIR` | `$AUSTRINGER_SITES`, else `sites` | Directory of `<site>/site.yaml` and `<site>/TERMS.md`. |
 | `--agents FILE` | `$AUSTRINGER_AGENTS` | `agents.yaml` (below). |
 | `--audit FILE` | `$AUSTRINGER_AUDIT` | Append one JSON line per tool call to this file. |
@@ -29,10 +32,14 @@ Sources: `austringer/cli.py` (`build_parser`, `main`).
 | `AUSTRINGER_POOL` | none | Default for `--pool`. | `cli.py` |
 | `AUSTRINGER_WINDOW` | none | Default for `--window`. | `cli.py` |
 | `AUSTRINGER_PROFILES` | `./profiles` (current directory) | Where logged-in state is stored. The image sets `/profiles`. | `profiles.py`, `Dockerfile` |
-| `AUSTRINGER_CRED_COMMAND` | none | Credential command, split with `shlex.split`. Setting it turns on the broker, the approval page, the live view, the cookie-paste page and the add-a-site page. | `cli.py` |
+| `AUSTRINGER_CRED_COMMAND` | none | Credential command, split with `shlex.split`. Setting it turns on the broker and the approval pages. | `cli.py` |
+| `AUSTRINGER_CREDENTIALS` | none | The built-in credentials file (below), used when there is no credential command. Turns on the broker and the approval pages. | `cli.py` |
 | `AUSTRINGER_CRED_TIMEOUT` | `30` | Seconds the credential command may run. Must be a number above 0, otherwise the server refuses to start. | `cli.py` |
 | `AUSTRINGER_MAIL_COMMAND` | none | Mail-code command, split with `shlex.split`. | `cli.py` |
-| `AUSTRINGER_APPROVER_LOGIN` | none | The one `Tailscale-User-Login` value the approval and live-view pages answer to. Unset: they refuse everyone. | `cli.py` |
+| `AUSTRINGER_APPROVER_PASSWORD_FILE` | none | File with the hash of the approver password, written by `austringer init` or `austringer password`. Turns on the approval pages. A damaged file stops the server at start. | `cli.py` |
+| `AUSTRINGER_APPROVER_LOGIN` | none | The one `Tailscale-User-Login` value the approval pages answer to. Turns them on. With neither this nor a password they refuse everyone. | `cli.py` |
+| `AUSTRINGER_APPROVER_PROXY` | `127.0.0.0/8,::1` | Where that header may come from: addresses or ranges, separated by commas. From anywhere else it is ignored. In a container, set `gateway`: the container's default gateway, where a published port's traffic from the host comes from. A value that cannot be read stops the server at start. | `cli.py` |
+| `AUSTRINGER_APPROVER_DEVICES` | none: every device signed in as the approver | The addresses of the approver's own devices, separated by commas, as the proxy reports them in `X-Forwarded-For` (Tailscale Serve does). With it set, the header is believed for these devices only. | `cli.py` |
 | `AUSTRINGER_APPROVE_URL` | `http://127.0.0.1:9500` | Base URL put into the links handed to the human. Set it to the address the human can reach. | `cli.py` |
 | `AUSTRINGER_APPROVE_BIND` | `127.0.0.1:9500` | `HOST:PORT` the approval and live-view server listens on. | `cli.py` |
 | `AUSTRINGER_NAMESPACE_STDIO` | `local` (set with `setdefault` under `--stdio`) | Set by the CLI under `--stdio`; nothing in `austringer/` reads it back (the stdio namespace is `local` by a default in `server.py`). Informational. | `cli.py` |
@@ -81,6 +88,23 @@ The login is filled only when the page origin equals `credential.bound_origin` (
 
 Sources: `austringer/broker.py` (`ExecProvider`, `Broker.login`), `austringer/cli.py` (`cred_timeout`, `make_runtime`).
 
+## Credentials file (AUSTRINGER_CREDENTIALS)
+
+For people with no password manager to connect. YAML, one entry per login, named by a grant's `credential.ref`:
+
+```yaml
+my-site:
+  username: "me@example.com"
+  password: "..."
+  totp_secret: "..."      # optional, base32: the setup key of a two-factor app
+```
+
+It is read at each login, so an edit needs no restart. Values must be quoted text. The passwords are plain text: keep the file private (`austringer init` makes it readable by you alone on Linux and macOS; on Windows it gets the folder's own permissions). It has no allow-list, so every login is approved, once or for the site for 12 hours. Codes follow RFC 6238 with six digits, SHA-1 and 30 seconds.
+
+An agent that can read this file, because it has a shell under your account, can read the passwords.
+
+Sources: `austringer/broker.py` (`FileProvider`, `totp`), `tests/test_gate.py`.
+
 ## Mail-code command (AUSTRINGER_MAIL_COMMAND)
 
 Used when the grant has `code_from`, the login has a `code` field and the credential reply has no `totp`. Same rules as above (argument list, JSON on stdout, 30 s timeout):
@@ -96,7 +120,7 @@ Sources: `austringer/mailcode.py`, `austringer/broker.py`.
 
 ## Approval page and live view
 
-When `AUSTRINGER_CRED_COMMAND` is set, `--http` starts a second server (aiohttp) on `AUSTRINGER_APPROVE_BIND`, separate from the MCP port. It serves:
+When there is an approver, a credential command or a credentials file, a second server (aiohttp) starts on `AUSTRINGER_APPROVE_BIND`, separate from the MCP port. Under `--stdio` each client starts its own Austringer, so if the default port is taken a free one is used and the links name it; setting `AUSTRINGER_APPROVE_BIND` or `AUSTRINGER_APPROVE_URL` turns that off, and a taken port is then an error. It serves:
 
 | Path | Purpose | Link lifetime |
 |---|---|---|
@@ -105,15 +129,20 @@ When `AUSTRINGER_CRED_COMMAND` is set, `--http` starts a second server (aiohttp)
 | `/c/<token>` | Paste a session cookie from your own browser. | 600 s |
 | `/s/<token>` | Review and allow a new site (writes `site.yaml` and `TERMS.md`). | 1800 s |
 
-Tokens are random; expired or unknown links return 404.
+`POST /login` takes the approver password. Tokens are random; expired or unknown links return 404.
 
-**Who may open them.** Every page checks the header `Tailscale-User-Login` and compares it, by exact string equality, with `AUSTRINGER_APPROVER_LOGIN`. With the variable unset the pages return 403 to everyone (a missing setting fails closed). The code does no other authentication: no password, no session, no check of the source address. The code's own comment says Tailscale Serve sets that header for a person and strips client copies; the design assumes it sits in front.
+**Who may open them.** The approver, known in either of two ways. With neither set, every page returns 403 (a missing setting fails closed).
 
-**If you do not use Tailscale.** The page trusts a header any client can send. If the port is reachable without a header-setting proxy, anyone who can reach it and knows the approver string can approve logins. Keep `AUSTRINGER_APPROVE_BIND` on `127.0.0.1` and tunnel to it, or put an authenticating reverse proxy in front.
+- **A password** (`AUSTRINGER_APPROVER_PASSWORD_FILE`). An unknown browser gets a sign-in page. The right password sets a random cookie for 12 hours: not readable by script, and sent over https only when `AUSTRINGER_APPROVE_URL` is https. A restart signs everyone out. A password is only looked at for a one-time link that is waiting. After ten wrong ones in a minute, everyone waits, the approver too.
+- **An identity header** (`AUSTRINGER_APPROVER_LOGIN`). Every request's `Tailscale-User-Login` header is compared, by exact string equality, with this value. Tailscale Serve sets that header for a person and strips copies sent by a client. The header counts only on a connection from the proxy itself (`AUSTRINGER_APPROVER_PROXY`), so a browser or container that reaches the port directly cannot use it. A server signed in to Tailscale with your own account gets your name too, so an agent with a shell there could approve its own logins: tag such machines, or name your phone and computer in `AUSTRINGER_APPROVER_DEVICES`.
+
+Either way, a decision or a live view must come from these pages at the address in `AUSTRINGER_APPROVE_URL`: a request that a browser sends from any other address is refused, and no other page may frame them.
+
+**Do not set `AUSTRINGER_APPROVER_LOGIN` without such a proxy.** Any client can send a header, so whoever can connect from an address in `AUSTRINGER_APPROVER_PROXY` and knows the name could approve logins. Use the password instead.
 
 **Warning for any proxy.** It must set `Tailscale-User-Login` only after it has authenticated the person, and it must strip any `Tailscale-User-Login` header the client sent. A proxy that forwards a client header unchanged turns the check into a string anyone can type.
 
-Sources: `austringer/approval.py` (`_authorised`), `viewer.py`, `handoff.py`, `cookies.py`, `addsite.py`, `cli.py` (`_serve`).
+Sources: `austringer/approval.py` (`_authorised`), `gate.py`, `viewer.py`, `handoff.py`, `cookies.py`, `addsite.py`, `cli.py` (`_serve`).
 
 **How the live view keeps up.** The page runs on the server and the phone gets pictures of it. The phone confirms each picture; while it is behind, a newer picture replaces the one waiting, so a slow link shows fewer pictures and not old ones. Scrolling is combined the same way. What is left is the link's own delay and how busy the browser's host is.
 
@@ -128,11 +157,11 @@ The `Dockerfile` builds `python:3.12-slim`, adds `libatomic1` (Playwright's node
 | Environment | `AUSTRINGER_PROFILES=/profiles`, `AUSTRINGER_SITES=/sites`, `AUSTRINGER_AUDIT=/audit/audit.jsonl` |
 | Directories | `/profiles`, `/sites`, `/audit`, owned by uid 1000 |
 
-`CMD` has no `--agents`, so run the container with `--agents` (or `AUSTRINGER_AGENTS`) pointing at a mounted file, or `--http` exits 2. The image does not publish the approval port; set `AUSTRINGER_APPROVE_BIND` to a non-loopback address only behind the header-setting proxy described above.
+`CMD` has no `--agents`, so run the container with `--agents` (or `AUSTRINGER_AGENTS`) pointing at a mounted file, or `--http` exits 2. In a container, set `AUSTRINGER_APPROVE_BIND=0.0.0.0:9500` and publish the port to the host's loopback address only, as the file from `austringer init --docker` does.
 
 Sources: `Dockerfile`, `austringer/cli.py`.
 
-[examples/compose](../examples/compose/README.md) runs this image beside a Chromium.
+`austringer init --docker` writes a Compose file that runs this image beside a Chromium ([install.md](install.md)). Releases publish it for amd64 and arm64 as `ghcr.io/kisheng/austringer`, and the window service as `ghcr.io/kisheng/austringer-window`.
 
 ## Shared Chromium pool (`--pool`)
 

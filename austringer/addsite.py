@@ -23,7 +23,7 @@ import yaml
 
 from austringer import driver, policy
 
-SITE_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
+SITE_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
 # Public suffixes of two labels that are common enough to matter. A heuristic, not the Public Suffix List:
 # a miss only means a same-site origin is listed as third-party, for the approver to tick.
 TWO_LABEL_SUFFIXES = {
@@ -43,7 +43,14 @@ class SiteDraftError(ValueError):
     pass
 
 
+def one_line(text: str) -> bool:
+    """Printable text only: no line break of any kind, so it cannot end a line of a file it is written to."""
+    return text.isprintable()
+
+
 def origin_of(url: str) -> str:
+    if not one_line(url):
+        raise SiteDraftError("an address is one line of printable text")
     p = urlsplit(url)
     if p.scheme not in ("http", "https") or not p.hostname:
         raise SiteDraftError("give an http or https address")
@@ -63,7 +70,7 @@ def site_name_for(url: str) -> str:
     if host.startswith("www."):
         host = host[4:]
     name = re.sub(r"[^a-z0-9-]+", "-", host.lower()).strip("-")[:63]
-    if not SITE_NAME.match(name):
+    if not SITE_NAME.fullmatch(name):
         raise SiteDraftError("cannot make a site name from this address; pass one")
     return name
 
@@ -134,7 +141,8 @@ class SiteDrafts:
     def request(self, site: str, draft: dict) -> dict:
         if not self.sites_dir:
             raise SiteDraftError("no sites directory is configured")
-        if not SITE_NAME.match(site):
+        origin_of(draft["start_url"])         # refused here too: the address reaches the grant file
+        if not SITE_NAME.fullmatch(site):
             raise SiteDraftError("a site name is lower case letters, digits and hyphens")
         if self.exists(site):
             raise SiteDraftError(f"{site} already has a grant; change it by hand")
@@ -174,10 +182,10 @@ class SiteDrafts:
         origins = sorted({start} | {o for o in ticked if offered[o] == "frame"})
         subresources = sorted({o for o in ticked if offered[o] == "subresource"} - set(origins))
         marker = (marker or "").strip()
-        if len(marker) > 100 or "\n" in marker:
+        if len(marker) > 100 or not one_line(marker):
             raise SiteDraftError("the signed-in text is one short line")
         terms_url = (terms_url or "").strip() or start
-        if "\n" in terms_url or len(terms_url) > 500:
+        if not one_line(terms_url) or len(terms_url) > 500:
             raise SiteDraftError("the terms address is one line")
         grant = {"site": site, "origins": origins}
         if subresources:
@@ -192,8 +200,8 @@ class SiteDrafts:
         os.makedirs(folder, mode=0o755)
         today = datetime.date.today().isoformat()
         with open(os.path.join(folder, "site.yaml"), "w") as f:
-            f.write(f"# Added from {draft['start_url']} on {today} with the add-a-site page.\n")
-            yaml.safe_dump(grant, f, sort_keys=False)
+            f.write(f"# Added on {today} with the add-a-site page.\n")
+            yaml.safe_dump({**grant, "added_from": draft["start_url"]}, f, sort_keys=False)     # data, never a comment
         with open(os.path.join(folder, "TERMS.md"), "w") as f:
             f.write(f"# {site}\n\n- Terms URL: {terms_url}\n- Date read: {today}\n"
                     f"- Permitted use: reading pages for the owner, as the owner, at a human pace\n"

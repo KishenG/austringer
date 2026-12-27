@@ -5,6 +5,7 @@ FROM python:3.12-slim
 
 ARG GIT_REV=unknown
 LABEL org.opencontainers.image.title="austringer" \
+      org.opencontainers.image.source="https://github.com/KishenG/austringer" \
       org.opencontainers.image.licenses="Apache-2.0" \
       org.opencontainers.image.revision="${GIT_REV}"
 
@@ -19,7 +20,8 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /src
-COPY pyproject.toml README.md LICENSE NOTICE ./
+COPY pyproject.toml LICENSE NOTICE ./
+COPY docs/pypi.md ./docs/
 COPY austringer ./austringer
 RUN pip install . && rm -rf /src
 

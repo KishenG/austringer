@@ -1,0 +1,3 @@
+# The agents that may connect over HTTP. Only hashes of their tokens are stored.
+# Add one with `austringer add-agent NAME --home FOLDER`. An entry may also list `tools`, the only tools it may call.
+agents:

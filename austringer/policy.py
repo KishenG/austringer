@@ -359,7 +359,10 @@ async def install(s, policy: Policy):
     await ctx.route("**/*", handler)
 
     async def ws_handler(ws):
-        d = policy.decide("GET", ws.url.replace("ws://", "http://", 1).replace("wss://", "https://", 1))
+        try:
+            d = await policy.decide_resolving("GET", ws.url.replace("ws://", "http://", 1).replace("wss://", "https://", 1))
+        except Exception:
+            d = Decision(False, "policy error")
         if d.allow:
             ws.connect_to_server()
         else:

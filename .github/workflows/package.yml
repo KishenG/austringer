@@ -1,0 +1,78 @@
+# Builds what a release publishes and installs it on clean machines, following docs/install.md. Publishes nothing.
+name: package
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  dist:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pipx run build && pipx run twine check --strict dist/*
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  python:
+    needs: dist
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        tool: [uv, pipx]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7       # for scripts/install_check.py only
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist
+      - name: Install the wheel on its own
+        run: |
+          if [ ${{ matrix.tool }} = uv ]; then
+            python -m pip install --quiet uv
+            uv tool install --python 3.13 dist/*.whl
+            uv tool dir --bin >> "$GITHUB_PATH"
+          else
+            pipx install --python "$(python -c 'import sys; print(sys.executable)')" dist/*.whl
+          fi
+      - name: Set up, install the browser, read a page over stdio
+        run: |
+          cd "$RUNNER_TEMP"
+          austringer init home > init.txt
+          austringer install-browser ${{ runner.os == 'Linux' && '--with-deps' || '' }}
+          export APPROVER_PASSWORD="$(sed -n 's/^Approver password: *//p' init.txt | tr -d '\r')"
+          python "$GITHUB_WORKSPACE/scripts/install_check.py" stdio home
+
+  docker:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build both images, install from them, read a page, hand it to a person and back
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml)"
+          docker build -t "ghcr.io/kisheng/austringer:$version" .
+          docker build -t "ghcr.io/kisheng/austringer-window:$version" window
+          sh scripts/docker_check.sh "ghcr.io/kisheng/austringer:$version" "$RUNNER_TEMP/try"
