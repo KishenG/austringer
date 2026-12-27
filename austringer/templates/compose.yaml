@@ -1,4 +1,5 @@
-# Austringer with its own Chromium. Setup steps: README.md in this directory.
+# Austringer with its own Chromium. Written by `austringer init --docker`; settings are in .env.
+name: austringer
 services:
   browser:
     # Starts one Chrome with a throwaway profile per session. Its port has no password, so it is never published:
@@ -20,33 +21,41 @@ services:
       retries: 6
 
   window:
-    # Only for sites with a bot check (docs/sites.md): a plain Chrome window a person can use with nothing attached.
+    # Only for sites with a bot check: a plain Chrome window a person can use with nothing attached.
     # Start it with `docker compose --profile window up -d`. No password, so it is never published either.
     profiles: [window]
-    build: ../../window
+    image: ghcr.io/kisheng/austringer-window:${AUSTRINGER_VERSION}
     restart: unless-stopped
     cap_add: [SYS_ADMIN]                      # Chrome's own sandbox
     shm_size: 512m
     mem_limit: 1536m
 
   austringer:
-    build: ../..
+    image: ghcr.io/kisheng/austringer:${AUSTRINGER_VERSION}
     restart: unless-stopped
+    user: "${AUSTRINGER_UID}:${AUSTRINGER_GID}"    # you, so the files in this folder stay yours
     depends_on:
       browser:
         condition: service_healthy
     environment:
+      HOME: /tmp
       AUSTRINGER_POOL: ws://browser:3000
       AUSTRINGER_WINDOW: http://window:3000   # used only by grants with `browser: window`
       AUSTRINGER_AGENTS: /config/agents.yaml
-    ports:
-      - "127.0.0.1:8931:8080"                 # this machine only
+      AUSTRINGER_CREDENTIALS: /config/credentials.yaml
+      AUSTRINGER_APPROVER_PASSWORD_FILE: /config/approver
+      AUSTRINGER_APPROVE_URL: ${AUSTRINGER_APPROVE_URL}
+      AUSTRINGER_APPROVE_BIND: 0.0.0.0:9500
+    ports:                                    # this machine only
+      - "127.0.0.1:8931:8080"
+      - "127.0.0.1:9500:9500"
     volumes:
-      - ./agents.yaml:/config/agents.yaml:ro
-      - ../sites:/sites:ro                    # the example.com grant; point this at your own sites directory
-      - profiles:/profiles                    # stored logins: treat a copy of this volume as a password
-      - audit:/audit
-
-volumes:
-  profiles:
-  audit:
+      - ./config:/config:ro
+      - ./sites:/sites
+      - ./profiles:/profiles                  # stored logins: treat a copy of this folder as a password
+      - ./audit:/audit
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import socket; [socket.create_connection(('127.0.0.1', p), 5) for p in (8080, 9500)]"]
+      interval: 10s
+      timeout: 6s
+      retries: 6

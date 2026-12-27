@@ -29,7 +29,7 @@ from typing import Optional
 
 from aiohttp import ClientError, ClientSession, WSMsgType, web
 
-from austringer.approval import Approvals, _authorised, add_routes as add_approval_routes
+from austringer.approval import Approvals, refusal, add_routes as add_approval_routes
 from austringer.handoff import Handoff, HandoffError
 
 log = logging.getLogger("austringer.viewer")
@@ -204,6 +204,7 @@ class Viewer:
         self._runner = web.AppRunner(self.app, access_log=None)
         await self._runner.setup()
         await web.TCPSite(self._runner, self.host, self.port).start()
+        self.port = self._runner.addresses[0][1]        # the real one, when asked for any free port
 
     async def stop(self):
         if self._runner:
@@ -214,11 +215,10 @@ class Viewer:
         return {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
 
     def _refused(self, request):
-        """The live view answers only to the approver's own tailnet identity, as the approve page does."""
+        """The live view answers only to the approver, as the approve page does."""
         if self.approvals is None:
             return None
-        why = _authorised(self.approvals, request)
-        return web.Response(status=403, text=why, headers=self._headers()) if why else None
+        return refusal(self.approvals, request, self._headers())
 
     async def _page(self, request):
         if (r := self._refused(request)) is not None:

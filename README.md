@@ -11,7 +11,7 @@ Austringer gives an agent the verbs of Playwright MCP (navigate, snapshot, click
 [![licence](https://img.shields.io/badge/licence-Apache--2.0-blue)](LICENSE)
 ![python](https://img.shields.io/badge/python-3.11%2B-blue)
 
-Status: 0.1, the first release. Run it with [Docker Compose](examples/compose/README.md), Chromium included, or install it from a checkout; it is not on PyPI. The maintainer uses it against real sites. The interface may still change before 1.0, and [CHANGELOG.md](CHANGELOG.md) records every change.
+Status: 0.1, the first release. [Install it](docs/install.md) with Docker Compose or pipx. The maintainer uses it against real sites. The interface may still change before 1.0, and [CHANGELOG.md](CHANGELOG.md) records every change.
 
 ![An illustration of the flow: the agent opens a session, the broker signs in, a two-factor page is handed to a person on their phone, then the agent clicks through and reads the results as markdown](docs/img/austringer-flow.gif)
 
@@ -46,7 +46,7 @@ flowchart LR
     A["Agent<br/>(any MCP client)"] -->|MCP tools| S["<b>Austringer</b><br/><br/>site policy: grant, TERMS.md, address denylist<br/>driver: click, type, tabs<br/>reader: page to markdown<br/>credential broker<br/>audit log, no page text"]
     S -->|"one browser context per session"| C[Chromium]
     C --> W[Granted sites only]
-    S -.->|"item name only"| V["Your vault<br/>(credential command)"]
+    S -.->|"item name only"| V["Your vault or<br/>credentials file"]
     S -.->|"one-time link"| H["You<br/>approve, or sign in by hand<br/>on a live view"]
 ```
 
@@ -77,7 +77,7 @@ sequenceDiagram
     A->>S: browser_session_close
 ```
 
-Everything in the figures is an Austringer feature; none of it needs a particular vault, host or network, except that the approval page identifies you through a trusted header (see below).
+Everything in the figures is an Austringer feature; none of it needs a particular vault, host or network.
 
 | Group | Tools |
 |---|---|
@@ -102,49 +102,30 @@ It does not announce that it is automated. Crawl4AI's defaults tell a site that 
 
 ## Quickstart
 
-With Docker, use the [Compose example](examples/compose/README.md): it starts Austringer and a Chromium together. Without Docker:
+With Docker, Chromium included:
 
 ```sh
-git clone https://github.com/KishenG/austringer && cd austringer
-pip install -e .                       # Python 3.11 or later
-python -m playwright install chromium  # or point it at a pool with --pool
-mkdir -p sites && cp -r examples/sites/example sites/   # a grant for example.com (see docs/sites.md)
+mkdir austringer
+docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/austringer:/setup" ghcr.io/kisheng/austringer init /setup --docker
+cd austringer && docker compose up -d --wait
 ```
 
-Add it to an MCP client, for example in a `.mcp.json` or the client's server list:
-
-```json
-{ "mcpServers": { "austringer": { "command": "austringer", "args": ["--stdio", "--sites", "/path/to/austringer/sites"] } } }
-```
-
-Ask the agent to open a session for `example`, navigate to `https://example.com/` and read it. The result is the page as markdown. A site with no grant is refused.
-
-## Install and run
+Or with Python 3.11 or later:
 
 ```sh
-pip install -e .                      # from a checkout; Python 3.11 or later
-austringer --stdio                       # MCP on stdin and stdout
-austringer --http 127.0.0.1:8931 --agents agents.yaml   # streamable HTTP at /mcp, bearer tokens required
-austringer --pool ws://browser-pool:3000 --stdio        # attach to a shared Chromium over CDP
+pipx install austringer
+austringer init austringer && austringer install-browser
 ```
 
-With Docker: `docker build -t austringer .`, then run it with `-e AUSTRINGER_AGENTS=/config/agents.yaml`, your `agents.yaml` mounted at `/config`, a volume on `/profiles` and your grants on `/sites`. The image's default command listens on port 8080 and exits with an error if no agents file is given. It contains no browser: the [Compose example](examples/compose/README.md) adds one, or point `--pool` (or `AUSTRINGER_POOL`) at a Chromium that accepts CDP connections.
+Setup prints the command that connects your agent. Then ask the agent to open a session on `example`, go to `https://example.com/` and read it. The result is the page as markdown; a site with no grant is refused.
 
-`agents.yaml` lists `token_sha256` and `namespace` for each agent. A listening server with no tokens is refused.
-
-An entry may also list `tools`, the only tools its agent may call. The server refuses any other tool, so this is a real limit, not a display choice. An entry without `tools` may call every tool.
-
-```yaml
-agents:
-  - token_sha256: 9f86d0...   # sha256 of the bearer token
-    namespace: reader
-    tools: [browser_session_open, browser_navigate, browser_snapshot, browser_find, browser_read, browser_session_close]
-```
+[docs/install.md](docs/install.md) carries on from here: adding sites, signing in, approving from a phone, updating, and what to do when something goes wrong.
 
 ## Documentation
 
 | Page | What it covers |
 |---|---|
+| [docs/install.md](docs/install.md) | Installing, adding a site, signing in, updating, troubleshooting |
 | [docs/configuration.md](docs/configuration.md) | Flags, every environment variable, `agents.yaml`, the credential and mail commands, the approval page, Docker, the audit log, limits |
 | [docs/sites.md](docs/sites.md) | The `site.yaml` grant format, the `TERMS.md` gate, a worked example |
 | [PATCHES.md](PATCHES.md) | The one private Crawl4AI access, and the measured memory defaults |
@@ -183,11 +164,11 @@ Austringer pins `crawl4ai`, `playwright` and `mcp`, and does not fork them. A ni
 
 ## Tests
 
-Every file in `tests/` is a plain script. `.github/workflows/test.yml` runs them on every pull request and nightly, on the pinned set, and runs them again against the latest upstream releases in a second job that reports but does not block merges.
+Every file in `tests/` is a plain script. `.github/workflows/test.yml` runs them on every pull request and nightly, on the pinned set, and runs them again against the latest upstream releases in a second job that reports but does not block merges. `.github/workflows/package.yml` builds the Python package and the images, installs them on clean Linux, macOS and Windows machines and reads a page; the Docker setup is checked on Linux only.
 
-## Hand login needs a trusted identity header
+## Who may approve
 
-The approval page, the live view and the cookie-paste page answer only to the person named in `AUSTRINGER_APPROVER_LOGIN`, identified by the `Tailscale-User-Login` header that Tailscale Serve sets. Without that setting they refuse everyone. If you do not use Tailscale, put an authenticating reverse proxy in front that sets the same header and strips any copy the client sends; [docs/configuration.md](docs/configuration.md) explains the trust model. Everything else (headless reads, `--stdio`, grants without a login) works without it.
+The approval page, the live view, the cookie-paste page and the add-a-site page answer only to the approver. You are the approver if you sign in with the approver password that setup made, or if Tailscale Serve (or another authenticating proxy that sets the same header) names you as `AUSTRINGER_APPROVER_LOGIN`. With neither set they refuse everyone. [docs/configuration.md](docs/configuration.md#approval-page-and-live-view) explains both.
 
 ## How it was built
 

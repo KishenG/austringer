@@ -6,12 +6,17 @@ on a page whose origin equals the credential's bound origin, and (when approvals
 after a human has approved this login.
 """
 import asyncio
+import base64
+import hmac
 import json
 import logging
+import struct
 import subprocess
+import time
 from typing import Optional
 from urllib.parse import urlsplit
 
+import yaml
 from playwright.async_api import Error as PlaywrightError
 
 from austringer import driver, profiles
@@ -64,6 +69,41 @@ class EnvProvider:
             return dict(self.creds[ref])
         except KeyError:
             raise ProviderError(f"no credential for reference {ref!r}")
+
+
+class FileProvider:
+    """Credentials from a YAML file of the owner's: `<ref>: {username, password, totp_secret}`. Read at each login, so an
+    edit needs no restart. It has no allow-list of its own: a login is approved each time, or for a site for 12 hours."""
+
+    def __init__(self, path: str):
+        self.path = path
+
+    async def get(self, ref: str) -> dict:
+        try:
+            with open(self.path) as f:
+                entry = (yaml.safe_load(f) or {}).get(ref)
+        except (OSError, yaml.YAMLError, AttributeError) as e:      # a YAML error quotes the file, so only its type is told
+            raise ProviderError(f"the credentials file could not be read ({type(e).__name__})") from None
+        if not isinstance(entry, dict):
+            raise ProviderError(f"the credentials file has no entry {ref!r}")
+        if not all(isinstance(entry.get(k), str) and entry[k] for k in ("username", "password")):
+            raise ProviderError(f"the entry {ref!r} needs a username and a password, each in quotes")
+        out = {"username": entry["username"], "password": entry["password"]}
+        if entry.get("totp_secret"):
+            try:
+                out["totp"] = totp(str(entry["totp_secret"]))
+            except ValueError:
+                raise ProviderError(f"the totp_secret of {ref!r} is not a base32 setup key") from None
+        return out
+
+
+def totp(secret: str, now: Optional[float] = None) -> str:
+    """The six-digit code of RFC 6238 with the settings every authenticator app assumes: SHA-1, 30 seconds."""
+    key = "".join(secret.split()).replace("-", "").upper()
+    raw = base64.b32decode(key + "=" * (-len(key) % 8))
+    mac = hmac.new(raw, struct.pack(">Q", int(time.time() if now is None else now) // 30), "sha1").digest()
+    at = mac[-1] & 15
+    return f"{(struct.unpack('>I', mac[at:at + 4])[0] & 0x7FFFFFFF) % 10 ** 6:06d}"
 
 
 class ExecProvider:

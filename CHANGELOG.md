@@ -9,11 +9,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 First release. Drive tools matching Playwright MCP, page-to-markdown reading in the same session, per-site grants with a `TERMS.md` gate, address denylist, credential broker, hand login with live view, cookie paste, add-a-site-from-a-link, per-agent tool allow-list, saved routines, new-since-last-run reads, mail codes, audit log, nightly upstream watcher and canary.
 
 ### Added
-- `examples/compose`: Austringer and a Chromium with Docker Compose.
+- A Python package on PyPI, and images for amd64 and arm64: `ghcr.io/kisheng/austringer` and `ghcr.io/kisheng/austringer-window`. Every change is installed on clean Linux, macOS and Windows machines (`.github/workflows/package.yml`).
+- `austringer init`: one command writes a home folder with a token, an approver password, an example grant and, with `--docker`, a Compose file with its own Chromium. Also `add-agent`, `password`, `install-browser` and `--home` (`tests/test_setup.py`).
+- An approver password, so approvals and hand login need no Tailscale, and a built-in credentials file with two-factor codes (`tests/test_gate.py`).
+- Approvals and hand login also work under `--stdio`.
 - `browser_evaluate`, `browser_console_messages`, `browser_network_requests`, `browser_network_request`, `browser_resize`, `browser_emulate_media`, `browser_drag` and `browser_drop`. Script, console and request detail need the site grant's permission (`tests/test_devtools.py`).
 - `open_web: true` site grants: read any public page with the existing tools, read only, no login and nothing stored; the address denylist and redirect checks are unchanged (`tests/test_open_web.py`).
 - README: use-case section, two diagrams (architecture, a typical run) and two animated illustrations.
-- Documentation: `docs/configuration.md`, `docs/sites.md`, `SECURITY.md`, `CONTRIBUTING.md`, `AGENTS.md`, example grant and `agents.yaml` under `examples/`.
+- Documentation: `docs/configuration.md`, `docs/sites.md`, `SECURITY.md`, `CONTRIBUTING.md`, `AGENTS.md`, and an [install guide](docs/install.md).
 - Issue and pull request templates, Dependabot for GitHub Actions, secret-scan allowlist for test fixtures.
 - Weekly digest workflow (`.github/workflows/digest.yml`, `scripts/weekly_digest.py`): one issue for the owner when someone else was active that week, nothing on a quiet week (`tests/test_weekly_digest.py`).
 - Four sessions at once by default (2 per agent), and a test's browser closes with the test.

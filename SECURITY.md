@@ -24,7 +24,7 @@ It is a second line of defence, not a sandbox.
 | A leaked bearer token | Tokens are stored as hashes, but anyone holding one acts as that agent. Use the per-agent `tools` allow-list to narrow it |
 | A site whose terms forbid automation | `TERMS.md` records your decision; it does not make the use permitted. Read the terms yourself. This includes pasting a session cookie (`browser_request_session`): use it only on accounts and sites where you are allowed to |
 
-The approval, live-view and cookie-paste pages trust the `Tailscale-User-Login` header. Any proxy in front of them must set it only after authenticating and must strip a client-supplied copy. See [docs/configuration.md](docs/configuration.md).
+The approval, live-view, cookie-paste and add-a-site pages answer to the approver password, stored as a scrypt hash, with ten wrong guesses a minute allowed. Serve them over https on anything but your own computer. If you set `AUSTRINGER_APPROVER_LOGIN` they also trust the `Tailscale-User-Login` header: any proxy in front of them must set it only after authenticating and must strip a client-supplied copy. The built-in credentials file is plain text, readable by anyone who can read your files; a credential command that reads a password manager avoids that. See [docs/configuration.md](docs/configuration.md).
 
 ## Supported versions
 

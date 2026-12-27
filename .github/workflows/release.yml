@@ -1,0 +1,90 @@
+# Runs when the maintainer publishes a release on GitHub, and on nothing else. The release tag must be the version in
+# pyproject.toml. Everything is built and installed on clean machines first (package.yml); then the images go to GitHub's
+# registry, then the Python package to PyPI. PyPI comes last because a version there can never be replaced.
+name: release
+on:
+  release:
+    types: [published]
+permissions:
+  contents: read
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: v
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml)"
+          [ "$TAG" = "v$version" ] || { echo "the tag is $TAG but pyproject.toml says $version"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  check:
+    needs: version
+    uses: ./.github/workflows/package.yml
+
+  images:
+    needs: [version, check]
+    strategy:
+      matrix:
+        include:
+          - { os: ubuntu-latest, arch: amd64 }
+          - { os: ubuntu-24.04-arm, arch: arm64 }
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      packages: write
+    env:
+      TAG: ${{ needs.version.outputs.version }}-${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - run: |
+          docker build --build-arg GIT_REV="$GITHUB_SHA" -t "ghcr.io/kisheng/austringer:$TAG" .
+          docker build -t "ghcr.io/kisheng/austringer-window:$TAG" window
+          docker push "ghcr.io/kisheng/austringer:$TAG"
+          docker push "ghcr.io/kisheng/austringer-window:$TAG"
+
+  tags:
+    needs: [version, images]
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      LATEST: ${{ !github.event.release.prerelease }}
+    steps:
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: One name for both processors
+        run: |
+          for image in austringer austringer-window; do
+            name="ghcr.io/kisheng/$image"
+            docker buildx imagetools create -t "$name:$VERSION" "$name:$VERSION-amd64" "$name:$VERSION-arm64"
+            if [ "$LATEST" = true ]; then docker buildx imagetools create -t "$name:latest" "$name:$VERSION"; fi
+          done
+
+  pypi:
+    needs: tags
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/austringer/
+    permissions:
+      id-token: write           # PyPI trusted publishing: no password or token is stored
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@release/v1

@@ -1,0 +1,7 @@
+# Settings for compose.yaml. To update, change the version and run: docker compose pull && docker compose up -d --wait
+AUSTRINGER_VERSION={version}
+AUSTRINGER_UID={uid}
+AUSTRINGER_GID={gid}
+# The address of the approval page as your phone or computer reaches it. For a phone, put an https address in front of
+# port 9500 (a tunnel, Tailscale Serve or your reverse proxy) and write it here.
+AUSTRINGER_APPROVE_URL=http://127.0.0.1:9500

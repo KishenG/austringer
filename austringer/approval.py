@@ -7,8 +7,9 @@ A refusal or expiry fills nothing.
 
 First use of a vault item: when the host reports the item is not on its allow-list,
 the same page also asks to add it, showing the item's name as the vault holds it; a yes adds it on the host before the login
-is granted. The page answers only to the approver's own tailnet identity: Tailscale Serve puts Tailscale-User-Login on
-requests from a person, never from a tagged device, and strips copies sent by a client.
+is granted. The page answers only to the approver, who is known either by a password (gate.py) or by a tailnet identity:
+Tailscale Serve puts Tailscale-User-Login on requests from a person, never from a tagged device, and strips copies sent
+by a client.
 """
 import html
 import secrets
@@ -35,7 +36,7 @@ class Grant:
 class Approvals:
     def __init__(self, base_url: str, ttl_seconds: float = 600.0, site_ttl_seconds: float = 12 * 3600.0,
                  audit=None, clock=time.monotonic, approver_login: Optional[str] = None,
-                 require_identity: bool = False):
+                 require_identity: bool = False, gate=None):
         self.base_url = base_url.rstrip("/")
         self.ttl = ttl_seconds
         self.site_ttl = site_ttl_seconds
@@ -43,6 +44,7 @@ class Approvals:
         self.clock = clock
         self.approver_login = approver_login        # the one Tailscale user who may answer
         self.require_identity = require_identity    # True: with no approver_login configured, nobody may answer
+        self.gate = gate                            # a PasswordGate, or None: the other way to be the approver
         self.allower = None                         # async (ref): adds an item to the host's allow-list
         self._pending = {}      # token -> request dict
         self._grants = {}       # (namespace, site, identity) -> Grant
@@ -124,7 +126,11 @@ FIRST_USE = "<dt>First use</dt><dd>Add the vault item &ldquo;{name}&rdquo; to th
 
 def _authorised(approvals, request):
     """None when the caller may answer, else the refusal text."""
+    if approvals.gate is not None and approvals.gate.signed_in(request):
+        return None
     want = approvals.approver_login
+    if not want and approvals.gate is not None:
+        return "sign in first"
     if not want:
         return "approver identity is not configured" if approvals.require_identity else None
     if request.headers.get("Tailscale-User-Login", "") != want:
@@ -132,14 +138,24 @@ def _authorised(approvals, request):
     return None
 
 
+def refusal(approvals, request, headers=None):
+    """None when the caller may go on, else the answer to send: the sign-in page when a password would let them in."""
+    from aiohttp import web
+    why = _authorised(approvals, request)
+    if why is None:
+        return None
+    if approvals.gate is not None and request.method == "GET":
+        return approvals.gate.page(request.path)
+    return web.Response(status=403, text=why, headers=headers)
+
+
 def add_routes(app, approvals: Approvals):
     """Register the approve page on an aiohttp application (the viewer server hosts it)."""
     from aiohttp import web
 
     async def show(request):
-        refused = _authorised(approvals, request)
-        if refused:
-            return web.Response(status=403, text=refused)
+        if (refused := refusal(approvals, request)) is not None:
+            return refused
         req = approvals.pending(request.match_info["token"])
         if req is None:
             return web.Response(status=404, text="This approval link is unknown, used or expired.")
@@ -154,9 +170,8 @@ def add_routes(app, approvals: Approvals):
         return web.Response(text=body, content_type="text/html")
 
     async def decide(request):
-        refused = _authorised(approvals, request)
-        if refused:
-            return web.Response(status=403, text=refused)
+        if (refused := refusal(approvals, request)) is not None:
+            return refused
         form = await request.post()
         try:
             res = await approvals.decide(request.match_info["token"], form.get("decision", ""))
@@ -164,6 +179,8 @@ def add_routes(app, approvals: Approvals):
             return web.Response(status=400, text=str(e))
         return web.Response(text=f"Recorded: {res['decision']}. You can close this page.")
 
+    if approvals.gate is not None:
+        app.router.add_post("/login", approvals.gate.login)
     app.router.add_get("/a/{token}", show)
     app.router.add_post("/a/{token}", decide)
 
