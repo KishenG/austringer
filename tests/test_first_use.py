@@ -148,7 +148,7 @@ async def main():
     await runner.cleanup()
 
     # the same header from somewhere other than the proxy: a browser or container that reaches the port directly
-    from austringer.approval import trusted_proxies
+    from austringer.approval import approver_devices, trusted_proxies
     appr5 = Approvals(base_url="http://127.0.0.1:9504", approver_login="approver@example.test", require_identity=True,
                       proxies=trusted_proxies("192.0.2.1"))
     runner = web.AppRunner(approval_app(appr5), access_log=None)
@@ -163,6 +163,12 @@ async def main():
             check("F17 the same for a decision, with a forged forwarding header too",
                   resp.status == 403 and appr5.pending(req["token"]) is not None
                   and not appr5.consume("agent-a", "portal-a", "main"))
+        appr5.proxies, appr5.devices = trusted_proxies(""), approver_devices("192.0.2.7, 2001:db8::7")
+        for name, seen, want in (("the approver's phone", "192.0.2.7", 200), ("its other address", "2001:db8::7", 200),
+                                 ("a server signed in as the approver", "192.0.2.9", 403), ("no address", None, 403),
+                                 ("a phone's address the client wrote itself", "192.0.2.7, 192.0.2.9", 403)):
+            async with cs.get(req["approve"], headers={**good, **({"X-Forwarded-For": seen} if seen else {})}) as resp:
+                check(f"F20 devices named: {name} gets {want}", resp.status == want, resp.status)
     await runner.cleanup()
     with tempfile.NamedTemporaryFile("w", suffix=".route") as f:
         f.write("Iface Destination Gateway Flags RefCnt Use Metric Mask MTU Window IRTT\n"

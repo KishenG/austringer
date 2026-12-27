@@ -84,16 +84,18 @@ def make_runtime(args):
         # Logins ask the approver first. The approve page answers only to someone signed in with the approver password,
         # or to AUSTRINGER_APPROVER_LOGIN, the approver's Tailscale identity. With neither set the page refuses
         # everyone, so a missing setting fails closed.
-        from austringer.approval import Approvals, trusted_proxies
+        from austringer.approval import Approvals, approver_devices, trusted_proxies
         from austringer.gate import PasswordGate
         base_url = os.environ.get("AUSTRINGER_APPROVE_URL", APPROVE_URL)
         gate = PasswordGate.from_file(password_file, secure=base_url.startswith("https:")) if password_file else None
-        try:
-            proxies = trusted_proxies(os.environ.get("AUSTRINGER_APPROVER_PROXY", ""))
-        except ValueError as e:
-            raise SystemExit(f"austringer: AUSTRINGER_APPROVER_PROXY: {e}") from None
+        def setting(name, read):
+            try:
+                return read(os.environ.get(name, ""))
+            except ValueError as e:
+                raise SystemExit(f"austringer: {name}: {e}") from None
         approvals = Approvals(base_url=base_url, approver_login=approver_login, require_identity=True, gate=gate,
-                              proxies=proxies)
+                              proxies=setting("AUSTRINGER_APPROVER_PROXY", trusted_proxies),
+                              devices=setting("AUSTRINGER_APPROVER_DEVICES", approver_devices))
     broker = Broker(provider, approvals=approvals, audit=audit, code_provider=code_provider) if provider else None
     handoff = None
     if approvals is not None:

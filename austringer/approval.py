@@ -40,7 +40,7 @@ class Grant:
 class Approvals:
     def __init__(self, base_url: str, ttl_seconds: float = 600.0, site_ttl_seconds: float = 12 * 3600.0,
                  audit=None, clock=time.monotonic, approver_login: Optional[str] = None,
-                 require_identity: bool = False, gate=None, proxies=None):
+                 require_identity: bool = False, gate=None, proxies=None, devices=None):
         self.base_url = base_url.rstrip("/")
         self.ttl = ttl_seconds
         self.site_ttl = site_ttl_seconds
@@ -50,6 +50,7 @@ class Approvals:
         self.require_identity = require_identity    # True: with no approver_login configured, nobody may answer
         self.gate = gate                            # a PasswordGate, or None: the other way to be the approver
         self.proxies = trusted_proxies("") if proxies is None else proxies     # who may name the approver in a header
+        self.devices = devices      # the approver's own devices, when not every machine signed in as them may answer
         self.allower = None                         # async (ref): adds an item to the host's allow-list
         self._pending = {}      # token -> request dict
         self._grants = {}       # (namespace, site, identity) -> Grant
@@ -133,10 +134,18 @@ def trusted_proxies(setting: str, routes="/proc/net/route") -> list:
     """The networks whose connections may carry the identity header: addresses or ranges, separated by commas. Empty means
     this machine. `gateway` means the default gateway, which is where a published port's traffic from the host comes
     from inside a container. An unusable value raises, so a typing mistake never opens the pages."""
-    out = []
-    for part in filter(None, (p.strip() for p in (setting or "127.0.0.0/8,::1").split(","))):
-        out.append(ipaddress.ip_network(default_gateway(routes) if part == "gateway" else part))
-    return out
+    return [ipaddress.ip_network(default_gateway(routes) if part == "gateway" else part)
+            for part in _parts(setting) or ("127.0.0.0/8", "::1")]
+
+
+def approver_devices(setting: str) -> Optional[list]:
+    """The approver's phone and computers, by address. A server signed in with the approver's own account gets the same
+    identity header as their phone, so an agent with a shell there could answer. None (empty) allows them all."""
+    return [ipaddress.ip_network(part) for part in _parts(setting)] or None
+
+
+def _parts(setting: str) -> list:
+    return [p.strip() for p in (setting or "").split(",") if p.strip()]
 
 
 def default_gateway(routes="/proc/net/route") -> str:
@@ -149,14 +158,26 @@ def default_gateway(routes="/proc/net/route") -> str:
     return str(ipaddress.ip_address(bytes.fromhex(raw)[::-1]))      # the kernel prints it in little-endian order
 
 
-def _from_proxy(approvals, request) -> bool:
-    peer = request.transport.get_extra_info("peername") if request.transport else None
+def _within(text, networks) -> bool:
     try:
-        address = ipaddress.ip_address(peer[0].partition("%")[0])
-    except (TypeError, ValueError, IndexError):
+        address = ipaddress.ip_address(text.strip().partition("%")[0])
+    except (AttributeError, ValueError):
         return False
     address = getattr(address, "ipv4_mapped", None) or address
-    return any(address in net for net in approvals.proxies)
+    return any(address in net for net in networks)
+
+
+def _from_proxy(approvals, request) -> bool:
+    peer = request.transport.get_extra_info("peername") if request.transport else None
+    return _within(peer[0] if peer else None, approvals.proxies)
+
+
+def _from_device(approvals, request) -> bool:
+    """The last address in X-Forwarded-For is the one the proxy itself saw; anything before it came from the client."""
+    if approvals.devices is None:
+        return True
+    seen = ",".join(request.headers.getall("X-Forwarded-For", []))
+    return _within(seen.rpartition(",")[2], approvals.devices)
 
 
 def _authorised(approvals, request):
@@ -174,6 +195,8 @@ def _authorised(approvals, request):
         logging.getLogger("austringer").warning(
             "refused the approver's identity header from %s: not in AUSTRINGER_APPROVER_PROXY", request.remote)
         return "this page answers only through the approver's proxy"
+    if not _from_device(approvals, request):
+        return "this page answers only to the approver's own devices"
     return None
 
 
