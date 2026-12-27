@@ -32,8 +32,10 @@ async def main():
     def ask():
         return approvals.request("agent-a", "portal-a", "main", "https://portal-a.example/login")["approve"]
 
+    target = []
+
     async def attack(request):
-        return web.Response(content_type="text/html", text=f"<form method=post action='{request.query['to']}'>"
+        return web.Response(content_type="text/html", text=f"<form method=post action='{target[0]}'>"
                             "<input name=decision value=site-12h><button>x</button></form>")
     other = web.Application()
     other.router.add_get("/", attack)
@@ -60,7 +62,8 @@ async def main():
         await page.wait_for_function("document.getElementById('st').textContent.includes('ended')", timeout=10000)
         check("B5 the live view's own websocket is let in", True)     # the fake session has no page, so it ends at once
         link = ask()
-        await page.goto(f"{neighbour}/?to={link}")
+        target.append(link)
+        await page.goto(neighbour)
         await page.click("button")
         check("B6 a page on another port cannot decide for a signed-in approver", "another site" in await page.inner_text("body")
               and not approvals.consume("agent-a", "portal-a", "main"), await page.content())
