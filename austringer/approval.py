@@ -1,7 +1,7 @@
 """Approved vault login: nothing is read from the vault until a human approves this login.
 
 The agent calls browser_login; with no live grant the broker returns `needs_approval` and an approve
-link, and reads nothing. The human opens the link (over the tailnet), sees the site, identity,
+link, and reads nothing. The human opens the link, sees the site, identity,
 agent and page, and chooses: approve this login (default), approve this site for 12 hours, or refuse.
 A refusal or expiry fills nothing.
 
@@ -16,6 +16,7 @@ import secrets
 import time
 from dataclasses import dataclass
 from typing import Optional
+from urllib.parse import urlsplit
 
 ONCE = "once"
 SITE_12H = "site-12h"
@@ -138,7 +139,7 @@ def _authorised(approvals, request):
     return None
 
 
-def refusal(approvals, request, headers=None):
+def refusal(approvals, request):
     """None when the caller may go on, else the answer to send: the sign-in page when a password would let them in."""
     from aiohttp import web
     why = _authorised(approvals, request)
@@ -146,7 +147,40 @@ def refusal(approvals, request, headers=None):
         return None
     if approvals.gate is not None and request.method == "GET":
         return approvals.gate.page(request.path)
-    return web.Response(status=403, text=why, headers=headers)
+    return web.Response(status=403, text=why)
+
+
+def protect(app, base_url):
+    """Browser rules for every page here. A post or a websocket must come from these pages themselves: a cookie, or an
+    identity header that a proxy adds, goes along with what any other site makes the approver's browser send. Browsers
+    always name the origin on both; a client that is no browser sends none and carries nobody's sign-in."""
+    from aiohttp import web
+
+    @web.middleware
+    async def same_origin(request, handler):
+        origin = request.headers.get("Origin")
+        acts = request.method not in ("GET", "HEAD") or "Upgrade" in request.headers
+        if acts and origin is not None and origin != own_origin(base_url()):
+            return web.Response(status=403, text="this request came from another site")
+        return await handler(request)
+
+    async def headers(request, response):
+        response.headers["Cache-Control"] = "no-store"
+        # not no-referrer: with that a browser sends a form's origin as "null"
+        response.headers["Referrer-Policy"] = "same-origin"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Content-Security-Policy"] = "frame-ancestors 'none'"
+
+    app.middlewares.append(same_origin)
+    app.on_response_prepare.append(headers)
+
+
+def own_origin(url: str) -> str:
+    """The origin a browser names for this address: lower case, and no port when it is the scheme's own."""
+    p = urlsplit(url)
+    host = f"[{p.hostname}]" if ":" in (p.hostname or "") else p.hostname
+    usual = p.port is None or p.port == {"http": 80, "https": 443}.get(p.scheme)
+    return f"{p.scheme}://{host}" + ("" if usual else f":{p.port}")
 
 
 def add_routes(app, approvals: Approvals):
@@ -189,5 +223,8 @@ def approval_app(approvals: Approvals):
     """An aiohttp application holding only the approve page, for the server process to host."""
     from aiohttp import web
     app = web.Application()
+    protect(app, lambda: approvals.base_url)
+    if approvals.gate is not None:
+        approvals.gate.live = lambda path: approvals.pending(path.rsplit("/", 1)[1]) is not None
     add_routes(app, approvals)
     return app

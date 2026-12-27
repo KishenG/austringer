@@ -97,7 +97,9 @@ my-site:
   totp_secret: "..."      # optional, base32: the setup key of a two-factor app
 ```
 
-It is read at each login, so an edit needs no restart. Values must be quoted text. The passwords are plain text: keep the file private (`austringer init` makes it readable by you alone). It has no allow-list, so every login is approved, once or for the site for 12 hours. Codes follow RFC 6238 with six digits, SHA-1 and 30 seconds.
+It is read at each login, so an edit needs no restart. Values must be quoted text. The passwords are plain text: keep the file private (`austringer init` makes it readable by you alone on Linux and macOS; on Windows it gets the folder's own permissions). It has no allow-list, so every login is approved, once or for the site for 12 hours. Codes follow RFC 6238 with six digits, SHA-1 and 30 seconds.
+
+An agent that can read this file, because it has a shell under your account, can read the passwords.
 
 Sources: `austringer/broker.py` (`FileProvider`, `totp`), `tests/test_gate.py`.
 
@@ -125,12 +127,14 @@ When there is an approver, a credential command or a credentials file, a second 
 | `/c/<token>` | Paste a session cookie from your own browser. | 600 s |
 | `/s/<token>` | Review and allow a new site (writes `site.yaml` and `TERMS.md`). | 1800 s |
 
-Tokens are random; expired or unknown links return 404.
+`POST /login` takes the approver password. Tokens are random; expired or unknown links return 404.
 
 **Who may open them.** The approver, known in either of two ways. With neither set, every page returns 403 (a missing setting fails closed).
 
-- **A password** (`AUSTRINGER_APPROVER_PASSWORD_FILE`). An unknown browser gets a sign-in page. The right password sets a random cookie for 12 hours: not readable by script, not sent with a post from another site, and sent over https only when `AUSTRINGER_APPROVE_URL` is https. A restart signs everyone out. After ten wrong passwords in a minute, everyone waits, the approver too.
+- **A password** (`AUSTRINGER_APPROVER_PASSWORD_FILE`). An unknown browser gets a sign-in page. The right password sets a random cookie for 12 hours: not readable by script, and sent over https only when `AUSTRINGER_APPROVE_URL` is https. A restart signs everyone out. A password is only looked at for a one-time link that is waiting. After ten wrong ones in a minute, everyone waits, the approver too.
 - **An identity header** (`AUSTRINGER_APPROVER_LOGIN`). Every request's `Tailscale-User-Login` header is compared, by exact string equality, with this value. Tailscale Serve sets that header for a person and strips copies sent by a client.
+
+Either way, a decision or a live view must come from these pages at the address in `AUSTRINGER_APPROVE_URL`: a request that a browser sends from any other address is refused, and no other page may frame them.
 
 **Do not set `AUSTRINGER_APPROVER_LOGIN` without such a proxy.** Any client can send a header, so whoever can reach the port and knows the name could approve logins. Use the password instead.
 

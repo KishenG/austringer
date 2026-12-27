@@ -28,6 +28,10 @@ First release. Drive tools matching Playwright MCP, page-to-markdown reading in 
 - Crawl4AI 0.9.7, Playwright 1.66.1, `mcp` 2.4.1; tool parity checked against Playwright MCP 0.0.88.
 - Python 3.11 is the minimum: `mcp` 2.4 needs it, and Python 3.10 reached end of life in October 2026.
 
+### Security
+- The add-a-site page wrote the agent's address into the grant file as a comment, so an address with a line break could add keys of its own to the grant, such as script or posting rights. Such an address is refused, and the address is now stored as data (`tests/test_add_site.py`).
+- The approval, live-view, cookie and add-a-site pages refuse any post or websocket that another site makes the approver's browser send, and cannot be framed (`tests/test_gate.py`, `tests/test_gate_browser.py`).
+
 ### Fixed
 - A bot check in the live view: it is loaded again when a person takes over, a pass is recognised and stored, and the add-a-site page saves its address where its frame may load (`tests/test_bot_check.py`).
 - On a site with a bot check the browser sends its own requests, so the check sees one client; redirects are still checked at every hop. The browser also keeps its own user agent and version there (`tests/test_browser_fetch.py`).

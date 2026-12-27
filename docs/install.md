@@ -53,7 +53,9 @@ To let agents read public pages in general, add one `open_web` grant instead ([s
 
 **By hand.** Ask the agent to open the site's sign-in page and hand it over to you. It passes you a link to a live view: sign in there and press **Done**. If the grant says what shows that you are signed in (the *Signed-in text* box when you add the site), the login is kept for next time.
 
-**From stored credentials.** The agent asks for a login by name, you approve it on a link, and Austringer fills the form. The agent never sees the password.
+**From stored credentials.** The agent asks for a login by name, you approve it on a link, and Austringer fills the form. Austringer never gives the agent the password.
+
+That holds only for an agent that cannot read or change Austringer's folder. A coding agent with a shell under your own account could open `config/credentials.yaml`, or set a new approver password. For such an agent, sign in by hand, run Austringer on another machine or account, or use a credential command that you have to unlock.
 
 1. Put the login in `config/credentials.yaml`. The file explains its format. It is plain text, so keep it private; to read from your password manager instead, use a [credential command](configuration.md#credential-command-austringer_cred_command).
 2. Add three keys to the site's `sites/<site>/site.yaml`, with the labels as the page shows them:
@@ -68,7 +70,7 @@ Neither change needs a restart. Every key is in [sites.md](sites.md).
 
 ## Approve from your phone
 
-The links point at `http://127.0.0.1:9500`, which only the same computer can open. For a phone, put an https address in front of port 9500 with something you trust, for example Tailscale Serve, a tunnel or your own reverse proxy. Then set `AUSTRINGER_APPROVE_URL` to that address: in `.env` for Docker Compose, or in the environment for Python. The approver password still guards every page. Do not publish port 9500 over plain http: the password and what you type would travel unencrypted.
+The links point at `http://127.0.0.1:9500`, which only the same computer can open. For a phone, put an https address in front of port 9500 with something you trust, for example Tailscale Serve, a tunnel or your own reverse proxy that passes websockets. Then set `AUSTRINGER_APPROVE_URL` to that address: in `.env` for Docker Compose, or in the environment for Python, where only one client can then run Austringer at a time. The approver password still guards every page. Do not publish port 9500 over plain http: the password and what you type would travel unencrypted.
 
 ## Look after it
 
@@ -77,7 +79,7 @@ The links point at `http://127.0.0.1:9500`, which only the same computer can ope
 | Add an agent | `docker compose run --rm --no-deps -v ./config:/setup/config austringer add-agent NAME --home /setup`, then `docker compose restart austringer` | `austringer add-agent NAME --home FOLDER` |
 | Change the approver password | `docker compose run --rm --no-deps -v ./config:/setup/config austringer password --home /setup`, then `docker compose restart austringer` | `austringer password --home FOLDER` |
 | Pass a site's bot check | `docker compose --profile window up -d --wait`, then `browser: window` in the grant | |
-| Update | Change `AUSTRINGER_VERSION` in `.env`, then `docker compose pull && docker compose up -d --wait` | `pipx upgrade austringer && austringer install-browser` |
+| Update | Change `AUSTRINGER_VERSION` in `.env`, then `docker compose pull && docker compose up -d --wait`. If you use the window, add `--profile window` after each `docker compose`. The changelog says when `compose.yaml` itself changed: run setup into a second folder and take its copy | `pipx upgrade austringer && austringer install-browser` |
 | Back up | Copy the folder. `profiles/` and `config/` hold logins: treat the copy as a password | the same |
 | Remove | `docker compose --profile window down --rmi all`, then delete the folder | `pipx uninstall austringer`, then delete the folder |
 
@@ -94,13 +96,14 @@ Read [CHANGELOG.md](../CHANGELOG.md) before an update: until 1.0, a minor versio
 
 | You see | Do this |
 |---|---|
-| `port is already allocated` | Another program has 8931 or 9500. Change the left-hand number under `ports` in `compose.yaml`, and for 9500 also `AUSTRINGER_APPROVE_URL` in `.env` |
+| `port is already allocated` | Another program has 8931 or 9500. Change the left-hand number under `ports` in `compose.yaml`. For 8931 change it in your agent's address too, and for 9500 in `AUSTRINGER_APPROVE_URL` in `.env` |
 | `docker compose up` waits, then fails | `docker compose logs austringer browser` names the reason |
 | `401` in the agent | The token is wrong or missing. Add an agent to get a new one |
 | `Executable doesn't exist` | Run `austringer install-browser` |
 | `error while loading shared libraries` on Linux | Run `austringer install-browser --with-deps` |
 | The link does not open on your phone | See [Approve from your phone](#approve-from-your-phone) |
 | `Too many wrong passwords` | Wait a minute |
+| `this request came from another site` | Open the page at the address in `AUSTRINGER_APPROVE_URL`: that is the only one the buttons work from |
 | A page is blank or half there | A script or frame it needs is not in the grant: add its address to `subresource_origins` |
 | A site keeps showing a bot check | See [sites with a bot check](sites.md#sites-with-a-bot-check). Some sites will still refuse |
 

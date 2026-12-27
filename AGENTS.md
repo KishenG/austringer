@@ -2,7 +2,7 @@
 
 This repository was built with AI agents and expects them. Read [CONTRIBUTING.md](CONTRIBUTING.md) first; this file adds what an agent needs.
 
-- Layout: `austringer/` is the package (about 3,700 lines), `tests/` plain-script tests plus `tests/gate/` feasibility gates, `scripts/` CI helpers, `docs/` reference, `austringer/templates/` what `austringer init` writes, `sites/` deliberately empty.
+- Layout: `austringer/` is the package (about 5,000 lines), `tests/` plain-script tests plus `tests/gate/` feasibility gates, `scripts/` CI helpers, `docs/` reference, `austringer/templates/` what `austringer init` writes, `sites/` deliberately empty.
 - Run `sh scripts/canary.sh` before claiming a change works. A passing import is not a passing test.
 - Never print, log or commit a credential, cookie or token. Fixtures use the fixed fake values in `tests/fixture_site.py`.
 - Never add a real portal, employer or person to examples, docs or tests. Nothing personal, and nothing about any one deployment (its hosts, addresses or accounts), belongs in this repository.

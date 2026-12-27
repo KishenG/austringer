@@ -1,6 +1,6 @@
 # Site grants
 
-A site is enabled by a folder `sites/<site>/` holding two files: `site.yaml` (what the browser may reach and how to sign in) and `TERMS.md` (a record that the owner read the site's terms and allowed use). A grant holds no secret. The shipped `sites/` directory is empty. Runtime options are in [configuration.md](configuration.md).
+A site is enabled by a folder `sites/<site>/` holding two files: `site.yaml` (what the browser may reach and how to sign in) and `TERMS.md` (a record that the owner read the site's terms and allowed use). A grant holds no secret. Runtime options are in [configuration.md](configuration.md).
 
 ## site.yaml keys
 

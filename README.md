@@ -60,7 +60,7 @@ sequenceDiagram
     participant W as Granted site
     A->>S: browser_session_open(site)
     S->>S: check grant and TERMS.md
-    A->>S: browser_login(vault item name)
+    A->>S: browser_login()
     S->>H: first use of that item? one-time approval link
     H-->>S: approve
     S->>W: fill and submit the form
@@ -93,7 +93,7 @@ Everything in the figures is an Austringer feature; none of it needs a particula
 ## What it will not do
 
 - Solve captchas or get past a bot check by itself. It hands the page to a person instead; for a Cloudflare check, [in a plain browser window](docs/sites.md#sites-with-a-bot-check) that it lets go of while they have it.
-- Open any site that has no grant. The shipped `sites/` directory is empty, and a site is enabled only by a `site.yaml` and a `TERMS.md` that records the portal's terms and the owner's decision. An owner who wants agents to read public pages in general adds one `open_web: true` grant: read only, no login, nothing stored, and still never an internal address ([docs/sites.md](docs/sites.md#reading-the-open-web)).
+- Open any site that has no grant. A new setup allows only `example.com`, and a site is enabled only by a `site.yaml` and a `TERMS.md` that records the portal's terms and the owner's decision. An owner who wants agents to read public pages in general adds one `open_web: true` grant: read only, no login, nothing stored, and still never an internal address ([docs/sites.md](docs/sites.md#reading-the-open-web)).
 - Write to a site in read mode: only GET requests pass, plus the search endpoints a grant names.
 - Run page JavaScript on a site with a stored credential, or on any site whose grant does not allow it.
 - Return a password to the agent.
@@ -148,7 +148,7 @@ python3 tests/test_read.py            # one file, with CHROME set to a Chromium 
 | Default-deny sites | No site opens without its own grant and a `TERMS.md` decision of `allowed` |
 | Address denylist | Private, loopback, link-local and tailnet (`100.64.0.0/10`) addresses are refused, including every redirect hop. Not while a person holds a [window](docs/configuration.md#window-service---window): only the grant's host names resolve then |
 | Isolation | One crawler and one browser context per agent session; session caps and idle expiry per agent |
-| Credential broker | The agent names a vault item; the broker fills the form and returns only `logged_in` or `needs_human`; a vault login needs a person's approval first |
+| Credential broker | The site's grant names a stored login; the broker fills the form and returns only `logged_in` or `needs_human`; a vault login needs a person's approval first |
 | Output scrubbing | Known secrets and typed passwords are removed from output and from saved routines |
 | Hand login | One-time viewer link per session; keystrokes are never logged; never in the same session as page script |
 | Page script | Needs `allow_evaluate` in the grant or an `open_web` grant, and a grant with a credential cannot have it. Its requests pass the same policy |

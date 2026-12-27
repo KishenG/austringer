@@ -12,7 +12,7 @@ It is a second line of defence, not a sandbox.
 |---|---|
 | An agent opening a site you did not grant | Default-deny: a site opens only with its own `site.yaml` and a `TERMS.md` decision of `allowed` |
 | An agent reaching private networks through the browser | Loopback, private, link-local and `100.64.0.0/10` addresses are refused, including every redirect hop. Not while a person holds a [window](docs/configuration.md#window-service---window): only the grant's host names resolve then |
-| An agent seeing a credential | The agent names a vault item; the broker fills the form; output and saved routines are scrubbed of known secrets |
+| An agent seeing a credential | The site's grant names a stored login; the broker fills the form; output and saved routines are scrubbed of known secrets |
 | One agent reading another's session | One browser context and crawler per session, caps per agent |
 | Page script reading a password | `browser_evaluate` never runs on a grant with a credential, and script and a hand login are never allowed in the same session |
 | Writing to a site | Read mode passes GET only, plus the endpoints a grant names |
@@ -21,6 +21,7 @@ It is a second line of defence, not a sandbox.
 |---|---|
 | A page that attacks the agent through its text (prompt injection) | Page content is returned to the agent as markdown. Treat it as untrusted input |
 | A hostile host or Chromium vulnerability | Run the browser where it has no route to private networks, and keep Chromium patched |
+| An agent with a shell under your own account | It can read or change Austringer's own folder: the credentials file, the approver password. Run Austringer where the agent has no account |
 | A leaked bearer token | Tokens are stored as hashes, but anyone holding one acts as that agent. Use the per-agent `tools` allow-list to narrow it |
 | A site whose terms forbid automation | `TERMS.md` records your decision; it does not make the use permitted. Read the terms yourself. This includes pasting a session cookie (`browser_request_session`): use it only on accounts and sites where you are allowed to |
 

@@ -170,10 +170,11 @@ async def _start_viewer(rt, own_port):
     try:
         await first.start()
         return first
-    except OSError:
+    except OSError as e:
         await first.stop()
         if not own_port or "AUSTRINGER_APPROVE_BIND" in os.environ or "AUSTRINGER_APPROVE_URL" in os.environ:
-            raise
+            raise SystemExit(f"austringer: the approval pages cannot use {bind}: {e.strerror}. Is another Austringer "
+                             "running? AUSTRINGER_APPROVE_BIND names another port.") from None
     second = viewer(0)
     await second.start()
     for part in (rt.approvals, rt.handoff, rt.cookies, rt.site_drafts):

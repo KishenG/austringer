@@ -70,7 +70,11 @@ second = after(out, "shown once:")
 check("U11 a second agent is added beside the first", code == 0 and len(new) == 2 and
       hashlib.sha256(second.encode()).hexdigest() in str(new), new)
 check("U12 a name in use is refused", run("add-agent", "second", "--home", home)[0] == 1)
-check("U13 a name that is not plain is refused", run("add-agent", "a: b", "--home", home)[0] == 1)
+check("U13 a name that is not plain is refused", run("add-agent", "a: b", "--home", home)[0] == 1
+      and run("add-agent", "a" * 65, "--home", home)[0] == 1)
+run("add-agent", "no", "--home", home)
+check("U13b a name YAML reads as something else stays a name, once", "no" in load_agents(os.path.join(home, "config", "agents.yaml")).values()
+      and run("add-agent", "no", "--home", home)[0] == 1)
 path = os.path.join(home, "config", "agents.yaml")
 flow = f'agents: [{{token_sha256: "{"0" * 64}", namespace: one}}]\n'
 with open(path, "w") as f:

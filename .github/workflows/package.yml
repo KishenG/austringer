@@ -62,26 +62,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
-      - name: Build both images under the names a release gives them
+      - name: Build both images, install from them, read a page, hand it to a person and back
         run: |
           version="$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml)"
           docker build -t "ghcr.io/kisheng/austringer:$version" .
           docker build -t "ghcr.io/kisheng/austringer-window:$version" window
-          echo "IMAGE=ghcr.io/kisheng/austringer:$version" >> "$GITHUB_ENV"
-      - name: Set up from the image alone and start
-        run: |
-          mkdir "$RUNNER_TEMP/austringer" && cd "$RUNNER_TEMP"
-          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/austringer:/setup" "$IMAGE" init /setup --docker > init.txt
-          cd austringer
-          mkdir sites/windowed && cp sites/example/TERMS.md sites/windowed/
-          printf 'site: windowed\norigins: [https://example.com]\nmode: read\nbrowser: window\n' > sites/windowed/site.yaml
-          docker compose --profile window up -d --wait
-      - name: Read a page and hand it to a person and back
-        run: |
-          cd "$RUNNER_TEMP"
-          export APPROVER_PASSWORD="$(sed -n 's/^Approver password: *//p' init.txt)"
-          python3 "$GITHUB_WORKSPACE/scripts/install_check.py" http "$(sed -n 's/^Agent token: *//p' init.txt)" windowed
-          test "$(stat -c %u austringer/audit/audit.jsonl)" = "$(id -u)"
-      - name: Logs
-        if: failure()
-        run: cd "$RUNNER_TEMP/austringer" && docker compose --profile window logs --tail 60
+          sh scripts/docker_check.sh "ghcr.io/kisheng/austringer:$version" "$RUNNER_TEMP/try"

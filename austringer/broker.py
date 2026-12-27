@@ -80,9 +80,9 @@ class FileProvider:
 
     async def get(self, ref: str) -> dict:
         try:
-            with open(self.path) as f:
+            with open(self.path, encoding="utf-8") as f:
                 entry = (yaml.safe_load(f) or {}).get(ref)
-        except (OSError, yaml.YAMLError, AttributeError) as e:      # a YAML error quotes the file, so only its type is told
+        except (OSError, ValueError, yaml.YAMLError, AttributeError) as e:     # its text could hold a value: tell only the type
             raise ProviderError(f"the credentials file could not be read ({type(e).__name__})") from None
         if not isinstance(entry, dict):
             raise ProviderError(f"the credentials file has no entry {ref!r}")

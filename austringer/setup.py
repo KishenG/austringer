@@ -50,17 +50,17 @@ def home_defaults(home: str, env=os.environ):
 def _write(path: str, text: str, mode: int = 0o644):
     """A new file, never over an old one, with its mode set before anything is in it."""
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode), "w") as f:
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode), "w", encoding="utf-8", newline="\n") as f:
         f.write(text)
 
 
 def _template(name: str) -> str:
-    return (resources.files("austringer") / "templates" / name).read_text()
+    return (resources.files("austringer") / "templates" / name).read_text(encoding="utf-8")
 
 
 def _agent_entry(namespace: str, token: str) -> str:
     digest = hashlib.sha256(token.encode()).hexdigest()
-    return f'  - token_sha256: "{digest}"\n    namespace: {namespace}\n'
+    return f'  - token_sha256: "{digest}"\n    namespace: "{namespace}"\n'
 
 
 def init(folder: str, docker: bool) -> str:
@@ -107,7 +107,7 @@ def add_agent(home: str, namespace: str) -> str:
     if not NAMESPACE.fullmatch(namespace):
         raise SetupError("an agent's name holds letters, digits, dot, dash and underscore, 64 at most")
     path = _config(home, "agents.yaml")
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         text = f.read()
     agents = (yaml.safe_load(text) or {}).get("agents")
     if any(str(a.get("namespace")) == namespace for a in agents or []):
@@ -121,7 +121,7 @@ def add_agent(home: str, namespace: str) -> str:
         ok = False
     if not ok:
         raise SetupError(f"{path} is laid out in a way this command cannot add to; add the entry by hand")
-    with open(path, "a") as f:
+    with open(path, "a", encoding="utf-8") as f:
         f.write(new[len(text):])
     return f"Agent {namespace} added. Its token, shown once: {token}\nRestart Austringer to use it.\n"
 
@@ -138,8 +138,11 @@ def set_password(home: str) -> str:
         text = hash_password(password) + "\n"
     except ValueError as e:
         raise SetupError(f"{e}; nothing was changed") from None
-    with open(path, "w") as f:
-        f.write(text)
+    new = path + ".new"
+    if os.path.lexists(new):
+        os.remove(new)                  # left by a run that was cut short
+    _write(new, text, 0o600)
+    os.replace(new, path)               # whole or not at all: a damaged file would stop the server
     return "Password changed. Restart Austringer to use it.\n"
 
 
