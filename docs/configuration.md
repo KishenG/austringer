@@ -38,6 +38,7 @@ Sources: `austringer/cli.py` (`build_parser`, `main`).
 | `AUSTRINGER_MAIL_COMMAND` | none | Mail-code command, split with `shlex.split`. | `cli.py` |
 | `AUSTRINGER_APPROVER_PASSWORD_FILE` | none | File with the hash of the approver password, written by `austringer init` or `austringer password`. Turns on the approval pages. A damaged file stops the server at start. | `cli.py` |
 | `AUSTRINGER_APPROVER_LOGIN` | none | The one `Tailscale-User-Login` value the approval pages answer to. Turns them on. With neither this nor a password they refuse everyone. | `cli.py` |
+| `AUSTRINGER_APPROVER_PROXY` | `127.0.0.0/8,::1` | Where that header may come from: addresses or ranges, separated by commas. From anywhere else it is ignored. In a container, set `gateway`: the container's default gateway, where a published port's traffic from the host comes from. A value that cannot be read stops the server at start. | `cli.py` |
 | `AUSTRINGER_APPROVE_URL` | `http://127.0.0.1:9500` | Base URL put into the links handed to the human. Set it to the address the human can reach. | `cli.py` |
 | `AUSTRINGER_APPROVE_BIND` | `127.0.0.1:9500` | `HOST:PORT` the approval and live-view server listens on. | `cli.py` |
 | `AUSTRINGER_NAMESPACE_STDIO` | `local` (set with `setdefault` under `--stdio`) | Set by the CLI under `--stdio`; nothing in `austringer/` reads it back (the stdio namespace is `local` by a default in `server.py`). Informational. | `cli.py` |
@@ -132,11 +133,11 @@ When there is an approver, a credential command or a credentials file, a second 
 **Who may open them.** The approver, known in either of two ways. With neither set, every page returns 403 (a missing setting fails closed).
 
 - **A password** (`AUSTRINGER_APPROVER_PASSWORD_FILE`). An unknown browser gets a sign-in page. The right password sets a random cookie for 12 hours: not readable by script, and sent over https only when `AUSTRINGER_APPROVE_URL` is https. A restart signs everyone out. A password is only looked at for a one-time link that is waiting. After ten wrong ones in a minute, everyone waits, the approver too.
-- **An identity header** (`AUSTRINGER_APPROVER_LOGIN`). Every request's `Tailscale-User-Login` header is compared, by exact string equality, with this value. Tailscale Serve sets that header for a person and strips copies sent by a client.
+- **An identity header** (`AUSTRINGER_APPROVER_LOGIN`). Every request's `Tailscale-User-Login` header is compared, by exact string equality, with this value. Tailscale Serve sets that header for a person and strips copies sent by a client. The header counts only on a connection from the proxy itself (`AUSTRINGER_APPROVER_PROXY`), so a browser or container that reaches the port directly cannot use it.
 
 Either way, a decision or a live view must come from these pages at the address in `AUSTRINGER_APPROVE_URL`: a request that a browser sends from any other address is refused, and no other page may frame them.
 
-**Do not set `AUSTRINGER_APPROVER_LOGIN` without such a proxy.** Any client can send a header, so whoever can reach the port and knows the name could approve logins. Use the password instead.
+**Do not set `AUSTRINGER_APPROVER_LOGIN` without such a proxy.** Any client can send a header, so whoever can connect from an address in `AUSTRINGER_APPROVER_PROXY` and knows the name could approve logins. Use the password instead.
 
 **Warning for any proxy.** It must set `Tailscale-User-Login` only after it has authenticated the person, and it must strip any `Tailscale-User-Login` header the client sent. A proxy that forwards a client header unchanged turns the check into a string anyone can type.
 

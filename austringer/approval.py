@@ -9,9 +9,12 @@ First use of a vault item: when the host reports the item is not on its allow-li
 the same page also asks to add it, showing the item's name as the vault holds it; a yes adds it on the host before the login
 is granted. The page answers only to the approver, who is known either by a password (gate.py) or by a tailnet identity:
 Tailscale Serve puts Tailscale-User-Login on requests from a person, never from a tagged device, and strips copies sent
-by a client.
+by a client. Any client can send that header, so it counts only on a connection from the proxy itself (trusted_proxies):
+a browser or container that reaches this port directly, such as a Chrome an agent drives, is never the approver.
 """
 import html
+import ipaddress
+import logging
 import secrets
 import time
 from dataclasses import dataclass
@@ -37,7 +40,7 @@ class Grant:
 class Approvals:
     def __init__(self, base_url: str, ttl_seconds: float = 600.0, site_ttl_seconds: float = 12 * 3600.0,
                  audit=None, clock=time.monotonic, approver_login: Optional[str] = None,
-                 require_identity: bool = False, gate=None):
+                 require_identity: bool = False, gate=None, proxies=None):
         self.base_url = base_url.rstrip("/")
         self.ttl = ttl_seconds
         self.site_ttl = site_ttl_seconds
@@ -46,6 +49,7 @@ class Approvals:
         self.approver_login = approver_login        # the one Tailscale user who may answer
         self.require_identity = require_identity    # True: with no approver_login configured, nobody may answer
         self.gate = gate                            # a PasswordGate, or None: the other way to be the approver
+        self.proxies = trusted_proxies("") if proxies is None else proxies     # who may name the approver in a header
         self.allower = None                         # async (ref): adds an item to the host's allow-list
         self._pending = {}      # token -> request dict
         self._grants = {}       # (namespace, site, identity) -> Grant
@@ -125,6 +129,36 @@ margin:.4rem 0;width:100%}}dd{{margin:0 0 .6rem 0;font-weight:600;word-break:bre
 FIRST_USE = "<dt>First use</dt><dd>Add the vault item &ldquo;{name}&rdquo; to the allow-list, so Austringer may use it from now on</dd>"
 
 
+def trusted_proxies(setting: str, routes="/proc/net/route") -> list:
+    """The networks whose connections may carry the identity header: addresses or ranges, separated by commas. Empty means
+    this machine. `gateway` means the default gateway, which is where a published port's traffic from the host comes
+    from inside a container. An unusable value raises, so a typing mistake never opens the pages."""
+    out = []
+    for part in filter(None, (p.strip() for p in (setting or "127.0.0.0/8,::1").split(","))):
+        out.append(ipaddress.ip_network(default_gateway(routes) if part == "gateway" else part))
+    return out
+
+
+def default_gateway(routes="/proc/net/route") -> str:
+    try:
+        with open(routes) as f:
+            rows = [line.split() for line in f][1:]
+        raw = next(r[2] for r in rows if r[1] == r[7] == "00000000" and int(r[3], 16) & 2)
+    except (OSError, StopIteration, IndexError):
+        raise ValueError("`gateway` needs a Linux default route, and there is none") from None
+    return str(ipaddress.ip_address(bytes.fromhex(raw)[::-1]))      # the kernel prints it in little-endian order
+
+
+def _from_proxy(approvals, request) -> bool:
+    peer = request.transport.get_extra_info("peername") if request.transport else None
+    try:
+        address = ipaddress.ip_address(peer[0].partition("%")[0])
+    except (TypeError, ValueError, IndexError):
+        return False
+    address = getattr(address, "ipv4_mapped", None) or address
+    return any(address in net for net in approvals.proxies)
+
+
 def _authorised(approvals, request):
     """None when the caller may answer, else the refusal text."""
     if approvals.gate is not None and approvals.gate.signed_in(request):
@@ -136,6 +170,10 @@ def _authorised(approvals, request):
         return "approver identity is not configured" if approvals.require_identity else None
     if request.headers.get("Tailscale-User-Login", "") != want:
         return "this page answers only to the approver's own device"
+    if not _from_proxy(approvals, request):
+        logging.getLogger("austringer").warning(
+            "refused the approver's identity header from %s: not in AUSTRINGER_APPROVER_PROXY", request.remote)
+        return "this page answers only through the approver's proxy"
     return None
 
 

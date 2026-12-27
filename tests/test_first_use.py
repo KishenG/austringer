@@ -147,6 +147,36 @@ async def main():
             check("F15 the approver can approve: the item is added", resp.status == 200 and host3.listed)
     await runner.cleanup()
 
+    # the same header from somewhere other than the proxy: a browser or container that reaches the port directly
+    from austringer.approval import trusted_proxies
+    appr5 = Approvals(base_url="http://127.0.0.1:9504", approver_login="approver@example.test", require_identity=True,
+                      proxies=trusted_proxies("192.0.2.1"))
+    runner = web.AppRunner(approval_app(appr5), access_log=None)
+    await runner.setup()
+    await web.TCPSite(runner, "127.0.0.1", 9504).start()
+    req = appr5.request("agent-a", "portal-a", "main", "https://portal-a.example/login")
+    async with aiohttp.ClientSession() as cs:
+        async with cs.get(req["approve"], headers=good) as resp:
+            check("F16 the approver's name from an address that is not the proxy: the page refuses", resp.status == 403)
+        async with cs.post(req["approve"], headers={**good, "X-Forwarded-For": "192.0.2.1", "Forwarded": "for=192.0.2.1"},
+                           data={"decision": "once"}) as resp:
+            check("F17 the same for a decision, with a forged forwarding header too",
+                  resp.status == 403 and appr5.pending(req["token"]) is not None
+                  and not appr5.consume("agent-a", "portal-a", "main"))
+    await runner.cleanup()
+    with tempfile.NamedTemporaryFile("w", suffix=".route") as f:
+        f.write("Iface Destination Gateway Flags RefCnt Use Metric Mask MTU Window IRTT\n"
+                "eth1 000014AC 00000000 0001 0 0 0 0000FFFF 0 0 0\neth0 00000000 010012AC 0003 0 0 0 00000000 0 0 0\n")
+        f.flush()
+        check("F18 `gateway` is the default route's gateway",
+              [str(n) for n in trusted_proxies("gateway, 10.0.0.0/8", f.name)] == ["172.18.0.1/32", "10.0.0.0/8"])
+    for bad in ("gatewya", "0.0.0.0.0", "10.0.0.1/8"):
+        try:
+            trusted_proxies(bad)
+            check(f"F19 {bad!r} is refused", False)
+        except ValueError:
+            check(f"F19 {bad!r} is refused", True)
+
     appr4 = Approvals(base_url="http://127.0.0.1:9503", require_identity=True)
     runner = web.AppRunner(approval_app(appr4), access_log=None)
     await runner.setup()
