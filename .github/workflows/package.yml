@@ -31,6 +31,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
+        tool: [uv, pipx]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -44,8 +45,15 @@ jobs:
         with:
           name: dist
           path: dist
-      - name: Install the wheel on its own, as pipx does
-        run: pipx install dist/*.whl
+      - name: Install the wheel on its own
+        run: |
+          if [ ${{ matrix.tool }} = uv ]; then
+            python -m pip install --quiet uv
+            uv tool install --python 3.13 dist/*.whl
+            uv tool dir --bin >> "$GITHUB_PATH"
+          else
+            pipx install --python "$(python -c 'import sys; print(sys.executable)')" dist/*.whl
+          fi
       - name: Set up, install the browser, read a page over stdio
         run: |
           cd "$RUNNER_TEMP"

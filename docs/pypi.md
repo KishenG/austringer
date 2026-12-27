@@ -9,7 +9,7 @@ An austringer is a person who keeps and flies goshawks. Here, each browser is a 
 It is an MCP server. An agent gets the verbs of Playwright MCP (navigate, snapshot, click, fill) and the page-to-markdown output of Crawl4AI in one browser session, with a grant for each site, a credential broker whose secrets the agent never sees, and a hand-over to a person for two-factor and captcha pages.
 
 ```sh
-pipx install austringer
+uv tool install --python 3.13 austringer
 austringer init austringer
 austringer install-browser
 ```

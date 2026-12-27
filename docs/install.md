@@ -4,7 +4,7 @@ Two ways. Both end with an agent reading a page.
 
 | | Docker Compose | Python |
 |---|---|---|
-| Needs | Docker with Compose, 4 GB of free memory, a 64-bit Intel, AMD or Arm machine | Python 3.11 or later, [pipx](https://pipx.pypa.io/) |
+| Needs | Docker with Compose, 4 GB of free memory, a 64-bit Intel, AMD or Arm machine | [uv](https://docs.astral.sh/uv/getting-started/installation/), which fetches a suitable Python itself |
 | Browser | Included, in its own container | Chromium, downloaded once |
 | Agents | Several, over HTTP, each with a token | The one program that starts it |
 | Sites with a [bot check](sites.md#sites-with-a-bot-check) | Yes, with the `window` profile | No |
@@ -28,12 +28,12 @@ Setup prints an agent token and an approver password. Keep both: they are shown 
 ## Python
 
 ```sh
-pipx install austringer
+uv tool install --python 3.13 austringer
 austringer init austringer
 austringer install-browser        # on Linux, add --with-deps if system libraries are missing
 ```
 
-`uv tool install austringer` works in place of pipx. Connect your agent with the command that setup prints, or add this to any client that starts MCP servers itself:
+`pipx install austringer` works too when pipx runs Python 3.11 to 3.14. If the `austringer` command is not found, run `uv tool update-shell` and open a new terminal. Connect your agent with the command that setup prints, or add this to any client that starts MCP servers itself:
 
 ```json
 { "mcpServers": { "austringer": { "command": "austringer", "args": ["--stdio", "--home", "/full/path/to/austringer"] } } }
@@ -79,9 +79,9 @@ The links point at `http://127.0.0.1:9500`, which only the same computer can ope
 | Add an agent | `docker compose run --rm --no-deps -v ./config:/setup/config austringer add-agent NAME --home /setup`, then `docker compose restart austringer` | `austringer add-agent NAME --home FOLDER` |
 | Change the approver password | `docker compose run --rm --no-deps -v ./config:/setup/config austringer password --home /setup`, then `docker compose restart austringer` | `austringer password --home FOLDER` |
 | Pass a site's bot check | `docker compose --profile window up -d --wait`, then `browser: window` in the grant | |
-| Update | Change `AUSTRINGER_VERSION` in `.env`, then `docker compose pull && docker compose up -d --wait`. If you use the window, add `--profile window` after each `docker compose`. The changelog says when `compose.yaml` itself changed: run setup into a second folder and take its copy | `pipx upgrade austringer && austringer install-browser` |
+| Update | Change `AUSTRINGER_VERSION` in `.env`, then `docker compose pull && docker compose up -d --wait`. If you use the window, add `--profile window` after each `docker compose`. The changelog says when `compose.yaml` itself changed: run setup into a second folder and take its copy | `uv tool upgrade austringer && austringer install-browser` |
 | Back up | Copy the folder. `profiles/` and `config/` hold logins: treat the copy as a password | the same |
-| Remove | `docker compose --profile window down --rmi all`, then delete the folder | `pipx uninstall austringer`, then delete the folder |
+| Remove | `docker compose --profile window down --rmi all`, then delete the folder | `uv tool uninstall austringer`, then delete the folder |
 
 Read [CHANGELOG.md](../CHANGELOG.md) before an update: until 1.0, a minor version may change how things work.
 
@@ -99,6 +99,7 @@ Read [CHANGELOG.md](../CHANGELOG.md) before an update: until 1.0, a minor versio
 | `port is already allocated` | Another program has 8931 or 9500. Change the left-hand number under `ports` in `compose.yaml`. For 8931 change it in your agent's address too, and for 9500 in `AUSTRINGER_APPROVE_URL` in `.env` |
 | `docker compose up` waits, then fails | `docker compose logs austringer browser` names the reason |
 | `401` in the agent | The token is wrong or missing. Add an agent to get a new one |
+| `requires a different Python`, or a build error for `fastuuid` | The Python in use is too new or too old. Install with `uv tool install --python 3.13 austringer` |
 | `Executable doesn't exist` | Run `austringer install-browser` |
 | `error while loading shared libraries` on Linux | Run `austringer install-browser --with-deps` |
 | The link does not open on your phone | See [Approve from your phone](#approve-from-your-phone) |

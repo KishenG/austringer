@@ -9,9 +9,9 @@ Austringer gives an agent the verbs of Playwright MCP (navigate, snapshot, click
 [![test](https://github.com/KishenG/austringer/actions/workflows/test.yml/badge.svg)](https://github.com/KishenG/austringer/actions/workflows/test.yml)
 [![canary](https://github.com/KishenG/austringer/actions/workflows/canary.yml/badge.svg)](https://github.com/KishenG/austringer/actions/workflows/canary.yml)
 [![licence](https://img.shields.io/badge/licence-Apache--2.0-blue)](LICENSE)
-![python](https://img.shields.io/badge/python-3.11%2B-blue)
+![python](https://img.shields.io/badge/python-3.11%20to%203.14-blue)
 
-Status: 0.1, the first release. [Install it](docs/install.md) with Docker Compose or pipx. The maintainer uses it against real sites. The interface may still change before 1.0, and [CHANGELOG.md](CHANGELOG.md) records every change.
+Status: 0.1, the first release. [Install it](docs/install.md) with Docker Compose or uv. The maintainer uses it against real sites. The interface may still change before 1.0, and [CHANGELOG.md](CHANGELOG.md) records every change.
 
 ![An illustration of the flow: the agent opens a session, the broker signs in, a two-factor page is handed to a person on their phone, then the agent clicks through and reads the results as markdown](docs/img/austringer-flow.gif)
 
@@ -110,10 +110,10 @@ docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/austringer:/setup" ghcr.io/k
 cd austringer && docker compose up -d --wait
 ```
 
-Or with Python 3.11 or later:
+Or with [uv](https://docs.astral.sh/uv/getting-started/installation/) on your own computer:
 
 ```sh
-pipx install austringer
+uv tool install --python 3.13 austringer
 austringer init austringer && austringer install-browser
 ```
 
