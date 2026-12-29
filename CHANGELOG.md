@@ -4,6 +4,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 
 ## [Unreleased]
 
+### Changed
+- The macOS install check runs weekly and before each release, no longer on every change (`.github/workflows/package.yml`).
+
 ## [0.1.0] - 2026-12-27
 
 First release. Drive tools matching Playwright MCP, page-to-markdown reading in the same session, per-site grants with a `TERMS.md` gate, address denylist, credential broker, hand login with live view, cookie paste, add-a-site-from-a-link, per-agent tool allow-list, saved routines, new-since-last-run reads, mail codes, audit log, nightly upstream watcher and canary.
