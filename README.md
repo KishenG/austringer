@@ -164,7 +164,7 @@ Austringer pins `crawl4ai`, `playwright` and `mcp`, and does not fork them. A ni
 
 ## Tests
 
-Every file in `tests/` is a plain script. `.github/workflows/test.yml` runs them on every pull request and nightly, on the pinned set, and runs them again against the latest upstream releases in a second job that reports but does not block merges. `.github/workflows/package.yml` builds the Python package and the images, installs them on clean Linux, macOS and Windows machines and reads a page; the Docker setup is checked on Linux only.
+Every file in `tests/` is a plain script. `.github/workflows/test.yml` runs them on every pull request and nightly, on the pinned set, and runs them again against the latest upstream releases in a second job that reports but does not block merges. `.github/workflows/package.yml` builds the Python package and the images, installs them on clean Linux and Windows machines and reads a page, on every change; macOS is checked weekly and before each release, and the Docker setup on Linux only.
 
 ## Who may approve
 
